@@ -53,31 +53,31 @@ function loadPlace(): Place {
   try {
     return JSON.parse(readFileSync(placeFile(), 'utf8')) as Place;
   } catch {
-    // first time: medium, at the bottom right, her legs below the screen's edge
+    // first time: medium, at the bottom right, on the taskbar
     return { ...placeFor(SIZES[1]!.share), onTop: true };
   }
 }
 
 /**
- * Her window's height as a share of the screen's (width 0.6 of it). She is all there, feet too, but the window
- * reaches below the screen so it shows her down to about the waist (WAIST: the share of the height above it).
+ * Her window's height as a share of the work area's (width 0.6 of it), standing on the taskbar, never under it
+ * (2026-11-29, the owner: the taskbar covered her). How much of her shows (to the waist) is the body's framing
+ * (body.json `frame`), not the window's.
  */
 const SIZES = [
-  { label: 'Small', share: 0.8 },
-  { label: 'Medium', share: 1.1 },
-  { label: 'Large', share: 1.5 },
+  { label: 'Small', share: 0.5 },
+  { label: 'Medium', share: 0.75 },
+  { label: 'Large', share: 1 },
 ] as const;
-const WAIST = 0.48;
-/** At the bottom right: the window's waist line on the screen's bottom edge. */
+/** At the bottom right, on the taskbar. */
 function placeFor(share: number, right?: number) {
   const area = screen.getPrimaryDisplay().workArea;
   const height = Math.round(area.height * share);
   const width = Math.round(height * 0.6);
   const x = (right ?? area.x + area.width - 20) - width;
-  return { x, y: Math.round(area.y + area.height - height * WAIST), width, height };
+  return { x, y: area.y + area.height - height, width, height };
 }
 
-/** Resizes her window keeping its right edge, and her waist on the screen's bottom edge. */
+/** Resizes her window keeping its right edge, standing on the taskbar. */
 function resizeBody(share: number) {
   if (!bodyWin) return;
   const b = bodyWin.getBounds();
