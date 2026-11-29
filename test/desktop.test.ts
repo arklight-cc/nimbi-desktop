@@ -1,0 +1,65 @@
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { listening, makeTokens } from '../src/core.ts';
+import { trayIcon } from '../src/icon.ts';
+import { OptionError, parseOptions } from '../src/options.ts';
+
+const cwd = join('C:', 'run');
+
+describe('the command line', () => {
+  it('starts the core in the folder and shows the body page given', () => {
+    const o = parseOptions(['.', '--body', 'page'], cwd);
+    expect(o).toMatchObject({ run: cwd, body: join(cwd, 'page'), settings: join(cwd, 'body.json'), attach: null });
+  });
+
+  it('attaches to a running core, the token from an .env file, never on the command line', () => {
+    const o = parseOptions(['--attach', '127.0.0.1:7461', '--token-from', '.env', 'NIMBI_WINDOW_BODY', '--body', 'page'], cwd);
+    expect(o.attach).toBe('ws://127.0.0.1:7461');
+    expect(o.tokenFrom).toEqual({ file: join(cwd, '.env'), variable: 'NIMBI_WINDOW_BODY' });
+    expect(() => parseOptions(['--attach', '127.0.0.1:7461', '--body', 'page'], cwd)).toThrow(/token-from/);
+    expect(() => parseOptions(['--attach', 'ws://127.0.0.1:7461', '--body', 'p'], cwd)).toThrow(/host:port/); // see options.ts
+  });
+
+  it('no body, or a body named; unknown options are errors', () => {
+    expect(parseOptions(['--no-body'], cwd).body).toBeNull();
+    expect(() => parseOptions([], cwd)).toThrow(/which body/);
+    expect(() => parseOptions(['--body'], cwd)).toThrow(OptionError);
+    expect(() => parseOptions(['--bogus', '--body', 'p'], cwd)).toThrow(/unknown option/);
+  });
+});
+
+describe('the core', () => {
+  it('fresh tokens each run: the desktop has everything, the body observe only', () => {
+    const a = makeTokens();
+    const b = makeTokens();
+    expect(a.body.token).not.toBe(b.body.token);
+    expect(a.body.token.length).toBeGreaterThanOrEqual(24);
+    expect(a.body.permissions).toEqual(['observe']);
+    expect(a.desktop.permissions).toContain('admin');
+  });
+
+  it('sees a core already listening (no second one)', async () => {
+    const server = createServer().listen(0, '127.0.0.1');
+    await new Promise((r) => server.once('listening', r));
+    const port = (server.address() as { port: number }).port;
+    expect(await listening(`ws://127.0.0.1:${port}`)).toBe(true);
+    server.close();
+    await new Promise((r) => server.once('close', r));
+    expect(await listening(`ws://127.0.0.1:${port}`)).toBe(false);
+  });
+});
+
+describe('the tray icon', () => {
+  it('is a PNG with a round mark: solid in the middle, clear in the corner', () => {
+    const png = trayIcon(16);
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    const idat = png.indexOf('IDAT');
+    const len = png.readUInt32BE(idat - 4);
+    const raw = inflateSync(png.subarray(idat + 4, idat + 4 + len));
+    const alpha = (x: number, y: number) => raw[y * (1 + 16 * 4) + 1 + x * 4 + 3];
+    expect(alpha(8, 8)).toBe(255);
+    expect(alpha(0, 0)).toBe(0);
+  });
+});

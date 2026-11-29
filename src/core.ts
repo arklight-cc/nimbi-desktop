@@ -1,0 +1,104 @@
+/**
+ * The core as a child process: `node <kernel>/bin/nimbi.mjs run` in its run folder, with the tokens made for
+ * this run in its environment (NIMBI_LAUNCH_TOKENS; never written anywhere), its output kept in a log file,
+ * and stopped by typing exit (then killed if it does not stop).
+ */
+import { randomBytes } from 'node:crypto';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createConnection } from 'node:net';
+import { dirname, join } from 'node:path';
+
+export type LaunchToken = { name: string; token: string; permissions: string[] };
+
+/** A fresh token for one run. */
+export const newToken = () => randomBytes(32).toString('base64url');
+
+/** The tokens for this run: the desktop's own (everything, for the GUI later) and the body's (observe). */
+export function makeTokens(): { desktop: LaunchToken; body: LaunchToken } {
+  return {
+    desktop: { name: 'desktop', token: newToken(), permissions: ['observe', 'talk', 'control', 'memory', 'admin'] },
+    body: { name: 'body', token: newToken(), permissions: ['observe'] },
+  };
+}
+
+/** The kernel's bin/nimbi.mjs: as given, or the one the run folder has installed, or the one next to this. */
+export function findKernel(given: string | null, runDir: string, here: string): string {
+  if (given) {
+    if (!existsSync(given)) throw new Error(`no kernel at ${given}`);
+    return given;
+  }
+  try {
+    return join(dirname(createRequire(join(runDir, 'noop.js')).resolve('@arklight/nimbi-kernel/package.json')), 'bin', 'nimbi.mjs');
+  } catch {
+    // during development, side by side
+    const side = join(here, '..', '..', 'nimbi-kernel', 'bin', 'nimbi.mjs');
+    if (existsSync(side)) return side;
+    throw new Error(`cannot find the kernel from ${runDir}; give --kernel <path to bin/nimbi.mjs>`);
+  }
+}
+
+/** Whether something already listens at a ws:// address (a core already running: not a second one). */
+export function listening(url: string, timeoutMs = 800): Promise<boolean> {
+  const u = new URL(url);
+  return new Promise((done) => {
+    const s = createConnection({ host: u.hostname, port: Number(u.port || 80) });
+    const end = (v: boolean) => {
+      s.destroy();
+      done(v);
+    };
+    s.once('connect', () => end(true));
+    s.once('error', () => end(false));
+    s.setTimeout(timeoutMs, () => end(false));
+  });
+}
+
+export class CoreProcess {
+  private child: ChildProcess | null = null;
+  onExit: ((code: number | null) => void) | null = null;
+
+  constructor(
+    private readonly o: { kernel: string; runDir: string; logFile: string; tokens: LaunchToken[]; node?: string },
+  ) {}
+
+  start(): void {
+    mkdirSync(dirname(this.o.logFile), { recursive: true });
+    const log = createWriteStream(this.o.logFile, { flags: 'a' });
+    log.write(`\n---- ${new Date().toISOString()} started by the desktop ----\n`);
+    const env: NodeJS.ProcessEnv = { ...process.env, NIMBI_LAUNCH_TOKENS: JSON.stringify(this.o.tokens) };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const child = spawn(this.o.node ?? 'node', [this.o.kernel, 'run'], {
+      cwd: this.o.runDir,
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    child.stdout!.pipe(log, { end: false });
+    child.stderr!.pipe(log, { end: false });
+    child.on('exit', (code) => {
+      log.end(`---- stopped (${code}) ----\n`);
+      this.child = null;
+      this.onExit?.(code);
+    });
+    this.child = child;
+  }
+
+  get running(): boolean {
+    return this.child !== null;
+  }
+
+  /** Types exit; kills it if it has not stopped after waitMs. */
+  stop(waitMs = 15_000): Promise<void> {
+    const child = this.child;
+    if (!child) return Promise.resolve();
+    return new Promise((done) => {
+      const t = setTimeout(() => child.kill(), waitMs);
+      child.once('exit', () => {
+        clearTimeout(t);
+        done();
+      });
+      child.stdin!.write('exit\n');
+    });
+  }
+}

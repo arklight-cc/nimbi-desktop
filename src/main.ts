@@ -1,0 +1,201 @@
+/**
+ * nimbi-desktop, the Electron side: starts the core (or attaches to one already running), and shows her body
+ * floating on the desktop: a body page (any engine's, built) in a transparent, frameless window that stays on
+ * top; dragged to move, its place kept. A tray icon shows, hides and quits. No GUI yet.
+ *
+ * The desktop knows no model format: the body page carries its own engine (VRM, 2D avatars, ...).
+ */
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, normalize, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { app, BrowserWindow, dialog, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
+import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
+import { trayIcon } from './icon.ts';
+import { OptionError, parseOptions, type DesktopOptions } from './options.ts';
+
+// NIMBI_DESKTOP_DEBUG=<file>: what happens at start, for finding why it stopped (no tokens in it)
+const debug = (m: string) => {
+  const f = process.env.NIMBI_DESKTOP_DEBUG;
+  if (f) appendFileSync(f, `${new Date().toISOString()} ${m}\n`);
+};
+process.on('uncaughtException', (e) => debug(`uncaught: ${e.stack ?? e}`));
+debug(`start, ${process.argv.length} words`);
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'nimbi-body', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+
+let opts: DesktopOptions;
+try {
+  opts = parseOptions(process.argv.slice(app.isPackaged ? 1 : 2), process.cwd());
+} catch (e) {
+  if (!(e instanceof OptionError)) throw e;
+  console.error(`nimbi-desktop: ${e.message}`);
+  debug(`options: ${e.message}`);
+  // started from a shortcut there is no terminal to read it in
+  dialog.showErrorBox('nimbi', e.message);
+  app.exit(2);
+  throw e;
+}
+
+if (!app.requestSingleInstanceLock()) {
+  debug('another one is running');
+  app.quit();
+}
+
+let core: CoreProcess | null = null;
+let bodyWin: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let quitting = false;
+
+/** Where the body window was (kept between runs). */
+const placeFile = () => join(app.getPath('userData'), 'body-window.json');
+type Place = { x: number; y: number; width: number; height: number; onTop: boolean };
+function loadPlace(): Place {
+  try {
+    return JSON.parse(readFileSync(placeFile(), 'utf8')) as Place;
+  } catch {
+    const area = screen.getPrimaryDisplay().workArea;
+    return { width: 400, height: 600, x: area.x + area.width - 420, y: area.y + area.height - 620, onTop: true };
+  }
+}
+function savePlace() {
+  if (!bodyWin) return;
+  try {
+    writeFileSync(placeFile(), JSON.stringify({ ...bodyWin.getBounds(), onTop: bodyWin.isAlwaysOnTop() }));
+  } catch {
+    // only the place is lost
+  }
+}
+
+/** The body page's files, and body.json as the settings file (nothing outside the page folder). */
+function serveBody(pageDir: string, settings: string) {
+  const root = normalize(pageDir);
+  protocol.handle('nimbi-body', (req) => {
+    const path = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '') || 'index.html';
+    if (path === 'body.json') return net.fetch(pathToFileURL(settings).href);
+    const file = normalize(join(root, path));
+    if (!file.startsWith(root + sep)) return new Response('not found', { status: 404 });
+    return net.fetch(pathToFileURL(file).href);
+  });
+}
+
+function showBody(token: string) {
+  const p = loadPlace();
+  const win = new BrowserWindow({
+    ...p,
+    transparent: true,
+    frame: false,
+    hasShadow: false,
+    resizable: true,
+    skipTaskbar: true,
+    alwaysOnTop: p.onTop,
+    backgroundColor: '#00000000',
+    title: 'nimbi',
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  // the whole window drags her around
+  win.webContents.on('did-finish-load', () => void win.webContents.insertCSS('html, body, canvas { -webkit-app-region: drag; }'));
+  win.on('moved', savePlace);
+  win.on('resized', savePlace);
+  win.on('close', (e) => {
+    // closing only hides her; quit from the tray
+    if (quitting) return;
+    e.preventDefault();
+    win.hide();
+    updateTray();
+  });
+  // the token after #: never sent anywhere
+  void win.loadURL(`nimbi-body://page/index.html#token=${encodeURIComponent(token)}`);
+  bodyWin = win;
+}
+
+function updateTray() {
+  if (!tray) return;
+  const shown = !!bodyWin?.isVisible();
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      ...(bodyWin
+        ? [
+            { label: shown ? 'Hide her' : 'Show her', click: () => (shown ? bodyWin!.hide() : bodyWin!.show(), updateTray()) },
+            {
+              label: 'Always on top',
+              type: 'checkbox' as const,
+              checked: bodyWin.isAlwaysOnTop(),
+              click: (item: Electron.MenuItem) => {
+                bodyWin!.setAlwaysOnTop(item.checked);
+                savePlace();
+              },
+            },
+            { type: 'separator' as const },
+          ]
+        : []),
+      ...(core ? [{ label: 'Open the log folder', click: () => void shell.openPath(join(app.getPath('userData'), 'logs')) }] : []),
+      { label: 'Quit', click: () => app.quit() },
+    ]),
+  );
+}
+
+async function main() {
+  await app.whenReady();
+  tray = new Tray(nativeImage.createFromBuffer(trayIcon(32)).resize({ width: 16, height: 16 }));
+  tray.setToolTip('nimbi');
+  let bodyToken = '';
+  if (opts.attach) {
+    // her body only, for a core already running
+    const env = readFileSync(opts.tokenFrom!.file, 'utf8');
+    const line = env.split(/\r?\n/).find((l) => l.startsWith(`${opts.tokenFrom!.variable}=`));
+    bodyToken = line ? line.slice(opts.tokenFrom!.variable.length + 1).trim().replace(/^["']|["']$/g, '') : '';
+    if (!bodyToken) throw new Error(`${opts.tokenFrom!.variable} is not in ${opts.tokenFrom!.file}`);
+  } else {
+    // never a second core (two bots on one token, two windows on one port)
+    const url = settingsWindowUrl(opts.settings);
+    if (await listening(url)) throw new Error(`a core is already running at ${url}; stop it, or show her body for it with --attach ${url.replace(/^wss?:\/\//, '')} --token-from <.env> <variable>`);
+    const tokens = makeTokens();
+    core = new CoreProcess({ kernel: findKernel(opts.kernel, opts.run, __dirname), runDir: opts.run, logFile: join(app.getPath('userData'), 'logs', 'core.log'), tokens: [tokens.desktop, tokens.body] });
+    core.onExit = (code) => {
+      core = null;
+      if (!quitting) {
+        dialog.showErrorBox('nimbi', `The core stopped (${code}). The log is in ${join(app.getPath('userData'), 'logs')}.`);
+        app.quit();
+      }
+    };
+    core.start();
+    bodyToken = tokens.body.token;
+  }
+  if (opts.body) {
+    serveBody(opts.body, opts.settings);
+    showBody(bodyToken);
+  }
+  updateTray();
+}
+
+/** The window address the body's settings name (default ws://127.0.0.1:7461). */
+function settingsWindowUrl(settings: string): string {
+  try {
+    const s = JSON.parse(readFileSync(settings, 'utf8')) as { window?: { url?: string } };
+    return s.window?.url ?? 'ws://127.0.0.1:7461';
+  } catch {
+    return 'ws://127.0.0.1:7461';
+  }
+}
+
+app.on('before-quit', (e) => {
+  if (!core || quitting) {
+    quitting = true;
+    return;
+  }
+  // stop the core first, then quit
+  quitting = true;
+  e.preventDefault();
+  savePlace();
+  void core.stop().finally(() => app.quit());
+});
+app.on('window-all-closed', () => {
+  // stays in the tray
+});
+
+main().catch((e: unknown) => {
+  debug(`failed: ${e instanceof Error ? e.stack : String(e)}`);
+  dialog.showErrorBox('nimbi', e instanceof Error ? e.message : String(e));
+  quitting = true;
+  app.quit();
+});
