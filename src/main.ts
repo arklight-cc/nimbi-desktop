@@ -126,6 +126,12 @@ function showBody(token: string) {
   // the whole window drags her around
   win.webContents.on('did-finish-load', () => void win.webContents.insertCSS('html, body, canvas { -webkit-app-region: drag; }'));
   if (p.onTop) win.setAlwaysOnTop(true, onTopLevel);
+  // the Windows key or a click on the taskbar brings the taskbar above every window; she comes back on top
+  // shortly after (no full screen needed)
+  const raise = setInterval(() => {
+    if (!win.isDestroyed() && win.isVisible() && win.isAlwaysOnTop()) win.moveTop();
+  }, 1500);
+  win.on('closed', () => clearInterval(raise));
   win.on('moved', savePlace);
   win.on('resized', savePlace);
   win.on('close', (e) => {
