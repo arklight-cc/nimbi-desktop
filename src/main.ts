@@ -53,31 +53,35 @@ function loadPlace(): Place {
   try {
     return JSON.parse(readFileSync(placeFile(), 'utf8')) as Place;
   } catch {
-    // first time: medium, at the bottom right
-    const area = screen.getPrimaryDisplay().workArea;
-    const { width, height } = sizeFor(SIZES[1]!.share);
-    return { width, height, x: area.x + area.width - width - 20, y: area.y + area.height - height, onTop: true };
+    // first time: medium, at the bottom right, her legs below the screen's edge
+    return { ...placeFor(SIZES[1]!.share), onTop: true };
   }
 }
 
-/** Her window's height as a share of the screen's (width 0.6 of it). */
+/**
+ * Her window's height as a share of the screen's (width 0.6 of it). She is all there, feet too, but the window
+ * reaches below the screen so it shows her down to about the waist (WAIST: the share of the height above it).
+ */
 const SIZES = [
-  { label: 'Small', share: 0.45 },
-  { label: 'Medium', share: 0.7 },
-  { label: 'Large', share: 0.95 },
+  { label: 'Small', share: 0.8 },
+  { label: 'Medium', share: 1.1 },
+  { label: 'Large', share: 1.5 },
 ] as const;
-const sizeFor = (share: number) => {
+const WAIST = 0.58;
+/** At the bottom right: the window's waist line on the screen's bottom edge. */
+function placeFor(share: number, right?: number) {
   const area = screen.getPrimaryDisplay().workArea;
   const height = Math.round(area.height * share);
-  return { width: Math.round(height * 0.6), height };
-};
+  const width = Math.round(height * 0.6);
+  const x = (right ?? area.x + area.width - 20) - width;
+  return { x, y: Math.round(area.y + area.height - height * WAIST), width, height };
+}
 
-/** Resizes her window keeping its bottom right corner where it is (where her feet are). */
+/** Resizes her window keeping its right edge, and her waist on the screen's bottom edge. */
 function resizeBody(share: number) {
   if (!bodyWin) return;
   const b = bodyWin.getBounds();
-  const { width, height } = sizeFor(share);
-  bodyWin.setBounds({ x: b.x + b.width - width, y: b.y + b.height - height, width, height });
+  bodyWin.setBounds(placeFor(share, b.x + b.width));
   savePlace();
 }
 function savePlace() {
