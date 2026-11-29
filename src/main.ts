@@ -8,7 +8,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { trayIcon } from './icon.ts';
 import { OptionError, parseOptions, type DesktopOptions } from './options.ts';
@@ -121,10 +121,10 @@ function showBody(token: string) {
     alwaysOnTop: p.onTop,
     backgroundColor: '#00000000',
     title: 'nimbi',
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, 'preload.cjs') },
   });
-  // the whole window drags her around
-  win.webContents.on('did-finish-load', () => void win.webContents.insertCSS('html, body, canvas { -webkit-app-region: drag; }'));
+  // clicks go through the empty parts: the page says when the pointer is on her (the mouse still moves over us)
+  win.setIgnoreMouseEvents(true, { forward: true });
   if (p.onTop) win.setAlwaysOnTop(true, onTopLevel);
   // the Windows key or a click on the taskbar brings the taskbar above every window; she comes back on top
   // at once (checked every 0.1 s; no full screen needed)
@@ -145,6 +145,25 @@ function showBody(token: string) {
   void win.loadURL(`nimbi-body://page/index.html#token=${encodeURIComponent(token)}`);
   bodyWin = win;
 }
+
+ipcMain.on('nimbi:interactive', (_e, on: boolean) => bodyWin?.setIgnoreMouseEvents(!on, { forward: true }));
+
+// dragging her: the window follows the pointer from mouse down (on her) to mouse up
+let dragging: ReturnType<typeof setInterval> | null = null;
+ipcMain.on('nimbi:drag', (_e, start: boolean) => {
+  if (dragging) clearInterval(dragging);
+  dragging = null;
+  if (!bodyWin) return;
+  if (!start) return savePlace();
+  const win = bodyWin;
+  const from = screen.getCursorScreenPoint();
+  const at = win.getBounds();
+  dragging = setInterval(() => {
+    if (win.isDestroyed()) return;
+    const now = screen.getCursorScreenPoint();
+    win.setBounds({ ...at, x: at.x + now.x - from.x, y: at.y + now.y - from.y });
+  }, 16);
+});
 
 function updateTray() {
   if (!tray) return;
