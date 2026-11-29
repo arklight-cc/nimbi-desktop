@@ -67,7 +67,7 @@ const SIZES = [
   { label: 'Medium', share: 1.1 },
   { label: 'Large', share: 1.5 },
 ] as const;
-const WAIST = 0.58;
+const WAIST = 0.48;
 /** At the bottom right: the window's waist line on the screen's bottom edge. */
 function placeFor(share: number, right?: number) {
   const area = screen.getPrimaryDisplay().workArea;
