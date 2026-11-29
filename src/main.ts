@@ -53,9 +53,32 @@ function loadPlace(): Place {
   try {
     return JSON.parse(readFileSync(placeFile(), 'utf8')) as Place;
   } catch {
+    // first time: medium, at the bottom right
     const area = screen.getPrimaryDisplay().workArea;
-    return { width: 400, height: 600, x: area.x + area.width - 420, y: area.y + area.height - 620, onTop: true };
+    const { width, height } = sizeFor(SIZES[1]!.share);
+    return { width, height, x: area.x + area.width - width - 20, y: area.y + area.height - height, onTop: true };
   }
+}
+
+/** Her window's height as a share of the screen's (width 0.6 of it). */
+const SIZES = [
+  { label: 'Small', share: 0.45 },
+  { label: 'Medium', share: 0.7 },
+  { label: 'Large', share: 0.95 },
+] as const;
+const sizeFor = (share: number) => {
+  const area = screen.getPrimaryDisplay().workArea;
+  const height = Math.round(area.height * share);
+  return { width: Math.round(height * 0.6), height };
+};
+
+/** Resizes her window keeping its bottom right corner where it is (where her feet are). */
+function resizeBody(share: number) {
+  if (!bodyWin) return;
+  const b = bodyWin.getBounds();
+  const { width, height } = sizeFor(share);
+  bodyWin.setBounds({ x: b.x + b.width - width, y: b.y + b.height - height, width, height });
+  savePlace();
 }
 function savePlace() {
   if (!bodyWin) return;
@@ -125,6 +148,7 @@ function updateTray() {
                 savePlace();
               },
             },
+            { label: 'Size', submenu: SIZES.map((s) => ({ label: s.label, click: () => resizeBody(s.share) })) },
             { type: 'separator' as const },
           ]
         : []),
