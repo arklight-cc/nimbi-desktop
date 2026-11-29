@@ -1,10 +1,8 @@
 # nimbi-desktop
 
-nimbi on the desktop, no GUI yet: starts the core (`nimbi run` in its run folder) and shows her body on the
-desktop: a transparent stage over the whole screen, above every window and the taskbar, that lets clicks
-through everywhere but on her. Drag her to move her, use the wheel on her to resize her; her place is kept. A
-tray icon shows or hides her, sizes her and quits (stopping the core). The body page talks to the desktop only
-through the preload (`nimbiDesktop`: where she stands, keep it, take the mouse or not).
+nimbi on the desktop, no GUI yet: starts the core (`nimbi run` in its run folder) and shows her body floating
+on the desktop, a transparent, frameless window that stays on top (drag to move; its place is kept). A tray
+icon shows or hides her and quits (stopping the core).
 
 The desktop knows no model format: the body is a **built body page** of any engine (`nimbi-vrm`,
 or someone else's), shown as it is. An edition chooses which pages it ships.

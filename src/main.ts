@@ -1,15 +1,14 @@
 /**
  * nimbi-desktop, the Electron side: starts the core (or attaches to one already running), and shows her body
- * on the desktop: a body page (any engine's, built) on a transparent stage over the whole screen, above every
- * window; clicks go through but on her; dragged to move, wheeled to resize, her place kept. A tray icon shows,
- * hides, sizes her and quits. No GUI yet.
+ * floating on the desktop: a body page (any engine's, built) in a transparent, frameless window that stays on
+ * top; dragged to move, its place kept. A tray icon shows, hides and quits. No GUI yet.
  *
  * The desktop knows no model format: the body page carries its own engine (VRM, 2D avatars, ...).
  */
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { trayIcon } from './icon.ts';
 import { OptionError, parseOptions, type DesktopOptions } from './options.ts';
@@ -47,46 +46,56 @@ let bodyWin: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
 
-/**
- * Her stage: a transparent window over the whole screen, above every window and the taskbar (2026-11-29, the
- * owner: a window of her own size went under the taskbar after the Windows key). Clicks go through everywhere
- * but on her (the page tells which: setInteractive); she is dragged and wheeled inside it, and where she stands
- * is kept here (placement.json).
- */
-const stateFile = () => join(app.getPath('userData'), 'stage.json');
-type Placement = { x: number; y: number; height: number };
-type StageState = { placement: Placement | null; onTop: boolean };
-function loadState(): StageState {
+/** Where the body window was (kept between runs). */
+const placeFile = () => join(app.getPath('userData'), 'body-window.json');
+type Place = { x: number; y: number; width: number; height: number; onTop: boolean };
+function loadPlace(): Place {
   try {
-    return { placement: null, onTop: true, ...(JSON.parse(readFileSync(stateFile(), 'utf8')) as Partial<StageState>) };
+    return JSON.parse(readFileSync(placeFile(), 'utf8')) as Place;
   } catch {
-    return { placement: null, onTop: true };
-  }
-}
-let state: StageState = { placement: null, onTop: true };
-function saveState() {
-  try {
-    writeFileSync(stateFile(), JSON.stringify(state));
-  } catch {
-    // only the place is lost
+    // first time: medium, at the bottom right, her legs below the screen's edge
+    return { ...placeFor(SIZES[1]!.share), onTop: true };
   }
 }
 
-/** Her height as a share of the screen's; her waist on the screen's bottom edge, at the bottom right. */
+/**
+ * Her window's height as a share of the screen's (width 0.6 of it). She is all there, feet too, but the window
+ * reaches below the screen so it shows her down to about the waist (WAIST: the share of the height above the
+ * screen's bottom edge). In front of the taskbar, not under it (2026-11-29, the owner).
+ */
 const SIZES = [
   { label: 'Small', share: 0.8 },
   { label: 'Medium', share: 1.1 },
   { label: 'Large', share: 1.5 },
 ] as const;
 const WAIST = 0.48;
-function placementFor(share: number, keepX?: number): Placement {
-  const { width, height } = screen.getPrimaryDisplay().bounds;
-  const h = height * share;
-  return { x: keepX ?? width - h * 0.3 - 20, y: height - h * WAIST, height: h };
+/** At the bottom right: her waist on the screen's bottom edge (the taskbar's too). */
+function placeFor(share: number, right?: number) {
+  const area = screen.getPrimaryDisplay().bounds;
+  const height = Math.round(area.height * share);
+  const width = Math.round(height * 0.6);
+  const x = (right ?? area.x + area.width - 20) - width;
+  return { x, y: Math.round(area.y + area.height - height * WAIST), width, height };
 }
 
 /** Above every window, the taskbar too (the plain "always on top" is under the taskbar). */
 const onTopLevel = 'screen-saver' as const;
+
+/** Resizes her window keeping its right edge, her waist on the screen's bottom edge. */
+function resizeBody(share: number) {
+  if (!bodyWin) return;
+  const b = bodyWin.getBounds();
+  bodyWin.setBounds(placeFor(share, b.x + b.width));
+  savePlace();
+}
+function savePlace() {
+  if (!bodyWin) return;
+  try {
+    writeFileSync(placeFile(), JSON.stringify({ ...bodyWin.getBounds(), onTop: bodyWin.isAlwaysOnTop() }));
+  } catch {
+    // only the place is lost
+  }
+}
 
 /** The body page's files, and body.json as the settings file (nothing outside the page folder). */
 function serveBody(pageDir: string, settings: string) {
@@ -101,31 +110,30 @@ function serveBody(pageDir: string, settings: string) {
 }
 
 function showBody(token: string) {
-  state = loadState();
-  const display = screen.getPrimaryDisplay().bounds;
+  const p = loadPlace();
   const win = new BrowserWindow({
-    ...display,
+    ...p,
     transparent: true,
     frame: false,
     hasShadow: false,
-    resizable: false,
-    movable: false,
+    resizable: true,
     skipTaskbar: true,
-    // clicking her does not take the keyboard away from what you are using
-    focusable: false,
-    alwaysOnTop: state.onTop,
+    alwaysOnTop: p.onTop,
     backgroundColor: '#00000000',
     title: 'nimbi',
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, 'preload.cjs') },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
-  // clicks go through until the page says the pointer is on her (the mouse still moves over us)
-  win.setIgnoreMouseEvents(true, { forward: true });
-  if (state.onTop) win.setAlwaysOnTop(true, onTopLevel);
+  // the whole window drags her around
+  win.webContents.on('did-finish-load', () => void win.webContents.insertCSS('html, body, canvas { -webkit-app-region: drag; }'));
+  if (p.onTop) win.setAlwaysOnTop(true, onTopLevel);
   // the Windows key or a click on the taskbar brings the taskbar above every window; she comes back on top
+  // at once (checked every 0.1 s; no full screen needed)
   const raise = setInterval(() => {
     if (!win.isDestroyed() && win.isVisible() && win.isAlwaysOnTop()) win.moveTop();
   }, 100);
   win.on('closed', () => clearInterval(raise));
+  win.on('moved', savePlace);
+  win.on('resized', savePlace);
   win.on('close', (e) => {
     // closing only hides her; quit from the tray
     if (quitting) return;
@@ -136,23 +144,6 @@ function showBody(token: string) {
   // the token after #: never sent anywhere
   void win.loadURL(`nimbi-body://page/index.html#token=${encodeURIComponent(token)}`);
   bodyWin = win;
-}
-
-ipcMain.handle('nimbi:placement', () => state.placement ?? placementFor(SIZES[1]!.share));
-ipcMain.on('nimbi:save-placement', (_e, p: Placement) => {
-  if (p && typeof p.x === 'number' && typeof p.y === 'number' && typeof p.height === 'number') {
-    state.placement = p;
-    saveState();
-  }
-});
-ipcMain.on('nimbi:interactive', (_e, on: boolean) => bodyWin?.setIgnoreMouseEvents(!on, { forward: true }));
-
-/** The tray's sizes: her height changed, her middle kept, her waist on the screen's edge. */
-function resizeBody(share: number) {
-  if (!bodyWin) return;
-  state.placement = placementFor(share, state.placement?.x);
-  saveState();
-  bodyWin.webContents.send('nimbi:placement', state.placement);
 }
 
 function updateTray() {
@@ -169,8 +160,7 @@ function updateTray() {
               checked: bodyWin.isAlwaysOnTop(),
               click: (item: Electron.MenuItem) => {
                 bodyWin!.setAlwaysOnTop(item.checked, onTopLevel);
-                state.onTop = item.checked;
-                saveState();
+                savePlace();
               },
             },
             { label: 'Size', submenu: SIZES.map((s) => ({ label: s.label, click: () => resizeBody(s.share) })) },
@@ -235,6 +225,7 @@ app.on('before-quit', (e) => {
   // stop the core first, then quit
   quitting = true;
   e.preventDefault();
+  savePlace();
   void core.stop().finally(() => app.quit());
 });
 app.on('window-all-closed', () => {
