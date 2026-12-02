@@ -8,6 +8,12 @@
     "node": ">=22"
   },
   "main": "dist/main.cjs",
+  "exports": {
+    ".": "./dist/main.cjs",
+    "./app": "./src/app.ts",
+    "./options": "./src/options.ts",
+    "./preload": "./src/preload.ts"
+  },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
     "test": "vitest run",
