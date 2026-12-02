@@ -24,3 +24,13 @@ electron . --run <the core's run folder> --body <a built body page folder> [--se
 - `--no-body`: the core only, in the tray.
 - The core's output goes to `logs/core.log` in the app's data folder (the tray opens it).
 - `NIMBI_DESKTOP_DEBUG=<file>` writes what happens at start, for finding why it stopped.
+
+## License
+
+nimbi-desktop is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option)
+any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE).
+
+If you run a changed version for others to use over a network (a bot, a service), you must offer them its source
+(the license's section 13).
