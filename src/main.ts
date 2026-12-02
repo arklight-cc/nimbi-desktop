@@ -208,7 +208,10 @@ async function main() {
     const url = settingsWindowUrl(opts.settings);
     if (await listening(url)) throw new Error(`a core is already running at ${url}; stop it, or show her body for it with --attach ${url.replace(/^wss?:\/\//, '')} --token-from <.env> <variable>`);
     const tokens = makeTokens();
-    core = new CoreProcess({ kernel: findKernel(opts.kernel, opts.run, __dirname), runDir: opts.run, logFile: join(app.getPath('userData'), 'logs', 'core.log'), tokens: [tokens.desktop, tokens.body] });
+    core = new CoreProcess({ kernel: findKernel(opts.kernel, opts.run, __dirname), runDir: opts.run, logFile: join(app.getPath('userData'), 'logs', 'core.log'), tokens: [tokens.desktop, tokens.body],
+      // the core's body module works out her pose from the same settings the page is shown with
+      ...(opts.settings ? { env: { NIMBI_BODY_SETTINGS: opts.settings } } : {}),
+    });
     core.onExit = (code) => {
       core = null;
       if (!quitting) {

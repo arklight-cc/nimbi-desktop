@@ -59,14 +59,14 @@ export class CoreProcess {
   onExit: ((code: number | null) => void) | null = null;
 
   constructor(
-    private readonly o: { kernel: string; runDir: string; logFile: string; tokens: LaunchToken[]; node?: string },
+    private readonly o: { kernel: string; runDir: string; logFile: string; tokens: LaunchToken[]; node?: string; env?: Record<string, string> },
   ) {}
 
   start(): void {
     mkdirSync(dirname(this.o.logFile), { recursive: true });
     const log = createWriteStream(this.o.logFile, { flags: 'a' });
     log.write(`\n---- ${new Date().toISOString()} started by the desktop ----\n`);
-    const env: NodeJS.ProcessEnv = { ...process.env, NIMBI_LAUNCH_TOKENS: JSON.stringify(this.o.tokens) };
+    const env: NodeJS.ProcessEnv = { ...process.env, ...this.o.env, NIMBI_LAUNCH_TOKENS: JSON.stringify(this.o.tokens) };
     delete env.ELECTRON_RUN_AS_NODE;
     const child = spawn(this.o.node ?? 'node', [this.o.kernel, 'run'], {
       cwd: this.o.runDir,
