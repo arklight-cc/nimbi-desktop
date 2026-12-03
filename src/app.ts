@@ -13,6 +13,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, 
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { trayIcon } from './icon.ts';
 import { OptionError, type DesktopOptions } from './options.ts';
+import { onScreen } from './place.ts';
 
 /** What an edition decides: its command line, and what has to be there before her body is shown. */
 export interface Edition {
@@ -67,7 +68,10 @@ const placeFile = () => join(app.getPath('userData'), 'body-window.json');
 type Place = { x: number; y: number; width: number; height: number; onTop: boolean };
 function loadPlace(): Place {
   try {
-    return JSON.parse(readFileSync(placeFile(), 'utf8')) as Place;
+    const p = JSON.parse(readFileSync(placeFile(), 'utf8')) as Place;
+    // kept from a screen that is not here now (another monitor, a remote desktop's smaller one): at the bottom right again
+    if (!onScreen(p, screen.getAllDisplays().map((d) => d.bounds), WAIST)) return { ...placeFor(SIZES[1]!.share), onTop: p.onTop };
+    return p;
   } catch {
     // first time: medium, at the bottom right, her legs below the screen's edge
     return { ...placeFor(SIZES[1]!.share), onTop: true };
@@ -163,6 +167,15 @@ function showBody(token: string) {
   // the token after #: never sent anywhere
   void win.loadURL(`nimbi-body://page/index.html#token=${encodeURIComponent(token)}`);
   bodyWin = win;
+  // the screens changed (a remote desktop connected, a monitor gone): back at the bottom right if she is off every one
+  const keepOnScreen = () => {
+    if (win.isDestroyed() || onScreen(win.getBounds(), screen.getAllDisplays().map((d) => d.bounds), WAIST)) return;
+    win.setBounds(placeFor(SIZES[1]!.share));
+    savePlace();
+  };
+  screen.on('display-metrics-changed', keepOnScreen);
+  screen.on('display-added', keepOnScreen);
+  screen.on('display-removed', keepOnScreen);
 }
 
 ipcMain.on('nimbi:interactive', (_e, on: boolean) => bodyWin?.setIgnoreMouseEvents(!on, { forward: true }));

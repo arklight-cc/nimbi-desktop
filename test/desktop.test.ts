@@ -63,3 +63,19 @@ describe('the tray icon', () => {
     expect(alpha(0, 0)).toBe(0);
   });
 });
+
+import { onScreen } from '../src/place.ts';
+
+describe('her window on a screen', () => {
+  const big = { x: 0, y: 0, width: 1920, height: 1080 };
+  const small = { x: 0, y: 0, width: 1280, height: 800 };
+  const kept = { x: 1331, y: 671, width: 713, height: 1032 };
+  it('a place kept from a larger screen is off a remote desktop\'s smaller one', () => {
+    expect(onScreen(kept, [small], 0.48)).toBe(false);
+  });
+  it('on screen when most of her upper body is on one, her legs below the edge as they should be', () => {
+    expect(onScreen({ x: 1180, y: 600, width: 713, height: 1032 }, [big], 0.48)).toBe(true);
+    expect(onScreen({ x: 1800, y: 600, width: 713, height: 1032 }, [big], 0.48)).toBe(false);
+    expect(onScreen({ x: 2000, y: 100, width: 600, height: 900 }, [big, { x: 1920, y: 0, width: 1920, height: 1080 }], 0.48)).toBe(true);
+  });
+});
