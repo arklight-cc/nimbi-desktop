@@ -64,7 +64,7 @@ describe('the tray icon', () => {
   });
 });
 
-import { onScreen } from '../src/place.ts';
+import { onScreen, rescale } from '../src/place.ts';
 
 describe('her window on a screen', () => {
   const big = { x: 0, y: 0, width: 1920, height: 1080 };
@@ -77,5 +77,19 @@ describe('her window on a screen', () => {
     expect(onScreen({ x: 1180, y: 600, width: 713, height: 1032 }, [big], 0.48)).toBe(true);
     expect(onScreen({ x: 1800, y: 600, width: 713, height: 1032 }, [big], 0.48)).toBe(false);
     expect(onScreen({ x: 2000, y: 100, width: 600, height: 900 }, [big, { x: 1920, y: 0, width: 1920, height: 1080 }], 0.48)).toBe(true);
+  });
+});
+
+describe('her window on a screen of another size', () => {
+  const small = { x: 0, y: 0, width: 1280, height: 800 };
+  const big = { x: 0, y: 0, width: 1920, height: 1080 };
+  it('as big for the new screen as she was, her right edge and top at the same shares', () => {
+    const r = rescale({ x: 700, y: 400, width: 480, height: 800 }, small, big);
+    expect(r).toEqual({ x: 1122, y: 540, width: 648, height: 1080 });
+    expect(rescale(r, big, small)).toEqual({ x: 700, y: 400, width: 480, height: 800 });
+  });
+  it('on a display to the right', () => {
+    const second = { x: 1920, y: 0, width: 1280, height: 800 };
+    expect(rescale({ x: 700, y: 400, width: 480, height: 800 }, small, second)).toEqual({ x: 2620, y: 400, width: 480, height: 800 });
   });
 });

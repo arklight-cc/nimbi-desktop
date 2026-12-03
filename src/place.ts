@@ -15,3 +15,17 @@ export function onScreen(win: Rect, displays: readonly Rect[], waist: number): b
     return w > 0 && h > 0 && (w * h) / area >= 0.5;
   });
 }
+
+/**
+ * Her window moved to a screen of another size: as big for that screen as she was for the old one (height in
+ * proportion, the same shape), her right edge at the same share of its width, her top at the same share of its
+ * height. A place kept in pixels from a small screen (a remote desktop) would make her small on a big one.
+ */
+export function rescale(win: Rect, from: Rect, to: Rect): Rect {
+  if (from.width <= 0 || from.height <= 0) return win;
+  const k = to.height / from.height;
+  const width = Math.round(win.width * k);
+  const height = Math.round(win.height * k);
+  const right = to.x + ((win.x + win.width - from.x) / from.width) * to.width;
+  return { x: Math.round(right - width), y: Math.round(to.y + (win.y - from.y) * k), width, height };
+}

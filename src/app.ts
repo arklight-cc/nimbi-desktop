@@ -13,7 +13,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, 
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { trayIcon } from './icon.ts';
 import { OptionError, type DesktopOptions } from './options.ts';
-import { onScreen } from './place.ts';
+import { onScreen, rescale, type Rect } from './place.ts';
 
 /** What an edition decides: its command line, and what has to be there before her body is shown. */
 export interface Edition {
@@ -65,11 +65,17 @@ let quitting = false;
 
 /** Where the body window was (kept between runs). */
 const placeFile = () => join(app.getPath('userData'), 'body-window.json');
-type Place = { x: number; y: number; width: number; height: number; onTop: boolean };
+/** screen: the bounds of the display she was on, so she keeps her size and place on a screen of another size. */
+type Place = Rect & { onTop: boolean; screen?: Rect; display?: number };
+const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 function loadPlace(): Place {
   try {
-    const p = JSON.parse(readFileSync(placeFile(), 'utf8')) as Place;
-    // kept from a screen that is not here now (another monitor, a remote desktop's smaller one): at the bottom right again
+    const kept = JSON.parse(readFileSync(placeFile(), 'utf8')) as Place;
+    // kept before the screen was kept with it: its pixels may be from another screen, so at the bottom right again
+    if (!kept.screen) return { ...placeFor(SIZES[1]!.share), onTop: kept.onTop };
+    const to = (screen.getAllDisplays().find((d) => d.id === kept.display) ?? screen.getDisplayMatching(kept)).bounds;
+    const p = { ...(sameRect(kept.screen, to) ? kept : rescale(kept, kept.screen, to)), onTop: kept.onTop };
+    // still off every screen (a monitor gone): at the bottom right again
     if (!onScreen(p, screen.getAllDisplays().map((d) => d.bounds), WAIST)) return { ...placeFor(SIZES[1]!.share), onTop: p.onTop };
     return p;
   } catch {
@@ -108,10 +114,15 @@ function resizeBody(share: number) {
   bodyWin.setBounds(placeFor(share, b.x + b.width));
   savePlace();
 }
+/** The display she is on and its bounds when last placed: a change of its size rescales her. */
+let shownOn: { id: number; bounds: Rect } | null = null;
 function savePlace() {
   if (!bodyWin) return;
   try {
-    writeFileSync(placeFile(), JSON.stringify({ ...bodyWin.getBounds(), onTop: bodyWin.isAlwaysOnTop() }));
+    const b = bodyWin.getBounds();
+    const d = screen.getDisplayMatching(b);
+    shownOn = { id: d.id, bounds: d.bounds };
+    writeFileSync(placeFile(), JSON.stringify({ ...b, onTop: bodyWin.isAlwaysOnTop(), screen: d.bounds, display: d.id } satisfies Place));
   } catch {
     // only the place is lost
   }
@@ -167,10 +178,15 @@ function showBody(token: string) {
   // the token after #: never sent anywhere
   void win.loadURL(`nimbi-body://page/index.html#token=${encodeURIComponent(token)}`);
   bodyWin = win;
-  // the screens changed (a remote desktop connected, a monitor gone): back at the bottom right if she is off every one
+  savePlace();
+  // the screens changed: her display's size changed (a remote desktop connected): as big for it as before;
+  // off every screen (a monitor gone): back at the bottom right
   const keepOnScreen = () => {
-    if (win.isDestroyed() || onScreen(win.getBounds(), screen.getAllDisplays().map((d) => d.bounds), WAIST)) return;
-    win.setBounds(placeFor(SIZES[1]!.share));
+    if (win.isDestroyed()) return;
+    const was = shownOn;
+    const now = was && screen.getAllDisplays().find((d) => d.id === was.id);
+    if (was && now && !sameRect(was.bounds, now.bounds)) win.setBounds(rescale(win.getBounds(), was.bounds, now.bounds));
+    if (!onScreen(win.getBounds(), screen.getAllDisplays().map((d) => d.bounds), WAIST)) win.setBounds(placeFor(SIZES[1]!.share));
     savePlace();
   };
   screen.on('display-metrics-changed', keepOnScreen);
