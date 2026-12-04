@@ -71,31 +71,28 @@ const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width ===
 function loadPlace(): Place {
   try {
     const kept = JSON.parse(readFileSync(placeFile(), 'utf8')) as Place;
-    // kept before the screen was kept with it: its pixels may be from another screen, so at the bottom right again
-    if (!kept.screen) return { ...placeFor(SIZES[1]!.share), onTop: kept.onTop };
-    const to = (screen.getAllDisplays().find((d) => d.id === kept.display) ?? screen.getDisplayMatching(kept)).bounds;
-    const p = { ...(sameRect(kept.screen, to) ? kept : rescale(kept, kept.screen, to)), onTop: kept.onTop };
-    // still off every screen (a monitor gone): at the bottom right again
-    if (!onScreen(p, screen.getAllDisplays().map((d) => d.bounds), WAIST)) return { ...placeFor(SIZES[1]!.share), onTop: p.onTop };
-    return p;
+    // she starts at the bottom right every time (2026-12-04, the owner), as big for the screen as she was left
+    const share = kept.screen && kept.screen.height > 0 ? kept.height / kept.screen.height : SIZES[1]!.share;
+    return { ...placeFor(share >= 0.5 && share <= 2 ? share : SIZES[1]!.share), onTop: kept.onTop };
   } catch {
-    // first time: medium, at the bottom right, her legs below the screen's edge
+    // first time: medium
     return { ...placeFor(SIZES[1]!.share), onTop: true };
   }
 }
 
 /**
  * Her window's height as a share of the screen's (width 0.6 of it). She is all there, feet too, but the window
- * reaches below the screen so it shows her down to about the waist (WAIST: the share of the height above the
- * screen's bottom edge). In front of the taskbar, not under it (2026-11-29, the owner).
+ * reaches below the screen so it shows her down to her skirt's hem, her legs below the edge (WAIST: the share
+ * of the height above the screen's bottom edge; the hem is at 0.59 of it from the top, 2026-12-04, the owner).
+ * In front of the taskbar, not under it (2026-11-29, the owner).
  */
 const SIZES = [
   { label: 'Small', share: 0.8 },
   { label: 'Medium', share: 1.1 },
   { label: 'Large', share: 1.5 },
 ] as const;
-const WAIST = 0.48;
-/** At the bottom right: her waist on the screen's bottom edge (the taskbar's too). */
+const WAIST = 0.58;
+/** At the bottom right: her skirt's hem on the screen's bottom edge (the taskbar's too). */
 function placeFor(share: number, right?: number) {
   const area = screen.getPrimaryDisplay().bounds;
   const height = Math.round(area.height * share);
@@ -107,7 +104,7 @@ function placeFor(share: number, right?: number) {
 /** Above every window, the taskbar too (the plain "always on top" is under the taskbar). */
 const onTopLevel = 'screen-saver' as const;
 
-/** Resizes her window keeping its right edge, her waist on the screen's bottom edge. */
+/** Resizes her window keeping its right edge, her skirt's hem on the screen's bottom edge. */
 function resizeBody(share: number) {
   if (!bodyWin) return;
   const b = bodyWin.getBounds();
@@ -186,7 +183,7 @@ function showBody(token: string) {
     const was = shownOn;
     const now = was && screen.getAllDisplays().find((d) => d.id === was.id);
     if (was && now && !sameRect(was.bounds, now.bounds)) win.setBounds(rescale(win.getBounds(), was.bounds, now.bounds));
-    if (!onScreen(win.getBounds(), screen.getAllDisplays().map((d) => d.bounds), WAIST)) win.setBounds(placeFor(SIZES[1]!.share));
+    if (!onScreen(win.getBounds(), screen.getAllDisplays().map((d) => d.bounds), 1 - WAIST)) win.setBounds(placeFor(SIZES[1]!.share));
     savePlace();
   };
   screen.on('display-metrics-changed', keepOnScreen);

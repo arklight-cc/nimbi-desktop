@@ -1,7 +1,7 @@
 # nimbi-desktop
 
 nimbi on the desktop, no GUI yet: starts the core (`nimbi run` in its run folder) and shows her body floating
-on the desktop, a transparent, frameless window that stays on top (drag to move; its place is kept). A tray
+on the desktop, a transparent, frameless window that stays on top (drag to move; it starts at the bottom right, her legs below the screen's edge, as big as it was left). A tray
 icon shows or hides her and quits (stopping the core).
 
 The desktop knows no model format: the body is a **built body page** of any engine (`nimbi-vrm`,
