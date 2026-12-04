@@ -1,12 +1,13 @@
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { listening, makeTokens } from '../src/core.ts';
 import { trayIcon } from '../src/icon.ts';
 import { OptionError, parseOptions } from '../src/options.ts';
 
-const cwd = join('C:', 'run');
+// an absolute folder on any system (join('C:', 'run') is not absolute on Linux)
+const cwd = resolve('run');
 
 describe('the command line', () => {
   it('starts the core in the folder and shows the body page given', () => {
