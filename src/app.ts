@@ -82,8 +82,8 @@ function loadPlace(): Place {
 
 /**
  * Her window's height as a share of the screen's (width 0.6 of it). She is all there, feet too, but the window
- * reaches below the screen so it shows her down to her skirt's hem, her legs below the edge (WAIST: the share
- * of the height above the screen's bottom edge; the hem is at 0.59 of it from the top, 2026-12-04, the owner).
+ * reaches below the screen so it shows her down to the bottom of her cardigan, skirt and legs below the edge (WAIST: the share
+ * of the height above the screen's bottom edge; 0.53, a little lower than the hem at 0.59, 2026-12-04, the owner).
  * In front of the taskbar, not under it (2026-11-29, the owner).
  */
 const SIZES = [
@@ -91,8 +91,8 @@ const SIZES = [
   { label: 'Medium', share: 1.1 },
   { label: 'Large', share: 1.5 },
 ] as const;
-const WAIST = 0.58;
-/** At the bottom right: her skirt's hem on the screen's bottom edge (the taskbar's too). */
+const WAIST = 0.53;
+/** At the bottom right: her cardigan's bottom on the screen's bottom edge (the taskbar's too). */
 function placeFor(share: number, right?: number) {
   const area = screen.getPrimaryDisplay().bounds;
   const height = Math.round(area.height * share);
@@ -104,7 +104,7 @@ function placeFor(share: number, right?: number) {
 /** Above every window, the taskbar too (the plain "always on top" is under the taskbar). */
 const onTopLevel = 'screen-saver' as const;
 
-/** Resizes her window keeping its right edge, her skirt's hem on the screen's bottom edge. */
+/** Resizes her window keeping its right edge, her cardigan's bottom on the screen's bottom edge. */
 function resizeBody(share: number) {
   if (!bodyWin) return;
   const b = bodyWin.getBounds();
