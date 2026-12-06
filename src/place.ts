@@ -55,3 +55,26 @@ export function shownIn(win: Rect, view: Rect): Rect | null {
   if (x1 <= x0 || y1 <= y0) return null;
   return { x: x0 - win.x, y: y0 - win.y, width: x1 - x0, height: y1 - y0 };
 }
+
+/** A rectangle with holes cut out of it, as rectangles (what is left of her window where the GUI's boxes are over her). */
+export function cutOut(r: Rect, holes: Rect[]): Rect[] {
+  let parts = [r];
+  for (const h of holes) {
+    const next: Rect[] = [];
+    for (const p of parts) {
+      const x0 = Math.max(p.x, h.x), y0 = Math.max(p.y, h.y);
+      const x1 = Math.min(p.x + p.width, h.x + h.width), y1 = Math.min(p.y + p.height, h.y + h.height);
+      if (x1 <= x0 || y1 <= y0) {
+        next.push(p);
+        continue;
+      }
+      const bottom = p.y + p.height, right = p.x + p.width;
+      if (y0 > p.y) next.push({ x: p.x, y: p.y, width: p.width, height: y0 - p.y });
+      if (y1 < bottom) next.push({ x: p.x, y: y1, width: p.width, height: bottom - y1 });
+      if (x0 > p.x) next.push({ x: p.x, y: y0, width: x0 - p.x, height: y1 - y0 });
+      if (x1 < right) next.push({ x: x1, y: y0, width: right - x1, height: y1 - y0 });
+    }
+    parts = next;
+  }
+  return parts;
+}

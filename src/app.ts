@@ -15,7 +15,7 @@ import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { askCore } from './ask.ts';
 import { trayIcon } from './icon.ts';
 import { OptionError, type DesktopOptions } from './options.ts';
-import { between, onScreen, rescale, shownIn, type Rect } from './place.ts';
+import { between, cutOut, onScreen, rescale, shownIn, type Rect } from './place.ts';
 
 /** What an edition decides: its command line, and what has to be there before her body is shown. */
 export interface Edition {
@@ -78,6 +78,8 @@ let docked: { outside: Rect; onTop: boolean } | null = null;
 let guiStage: Rect | null = null;
 /** The frame of her place in the GUI (window content coordinates): she shows only inside it. */
 let guiView: Rect | null = null;
+/** The GUI's boxes over her (window content coordinates): cut out of her, so they look in front of her. */
+let guiOver: Rect[] = [];
 /** While she sinks out of one place and rises into the other. */
 let moving = false;
 
@@ -362,6 +364,7 @@ function openGui() {
     guiWin = null;
     guiStage = null;
     guiView = null;
+    guiOver = [];
   });
   win.on('maximize', () => tellGui('nimbi-gui:maximized', true));
   win.on('unmaximize', () => tellGui('nimbi-gui:maximized', false));
@@ -393,10 +396,14 @@ function dockedView(): Rect | null {
   const v = guiView ?? guiStage;
   return { x: c.x + v.x, y: c.y + v.y, width: v.width, height: v.height };
 }
-/** Cut her window to what is inside the frame (a 1 px speck when nothing is: an empty shape would show all). */
+/** Cut her window to what is inside the frame, less the GUI's boxes over her (a 1 px speck when nothing is left: an empty shape would show all). */
 function clipTo(win: BrowserWindow, b: Rect, view: Rect | null) {
   if (!view) return win.setShape(WHOLE);
-  win.setShape([shownIn(b, view) ?? { x: 0, y: 0, width: 1, height: 1 }]);
+  const inside = shownIn(b, view);
+  const c = guiWin && !guiWin.isDestroyed() ? guiWin.getContentBounds() : { x: 0, y: 0 };
+  const holes = guiOver.map((h) => ({ x: c.x + h.x - b.x, y: c.y + h.y - b.y, width: h.width, height: h.height }));
+  const parts = inside ? cutOut(inside, holes) : [];
+  win.setShape(parts.length ? parts : [{ x: 0, y: 0, width: 1, height: 1 }]);
 }
 /** Below the bottom of the screen she is on. */
 function belowScreen(r: Rect): Rect {
@@ -504,10 +511,11 @@ ipcMain.on('nimbi-gui:language', (e) => {
   e.returnValue = '';
 });
 const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
-ipcMain.on('nimbi-gui:stage', (e, r: unknown, view: unknown) => {
+ipcMain.on('nimbi-gui:stage', (e, r: unknown, view: unknown, over: unknown) => {
   if (!fromGui(e) || !isRect(r) || r.width < 40 || r.height < 40) return;
   guiStage = round(r);
   guiView = isRect(view) && view.width > 0 && view.height > 0 ? round(view) : null;
+  guiOver = Array.isArray(over) ? over.filter(isRect).slice(0, 16).map(round) : [];
   placeDocked();
 });
 ipcMain.on('nimbi-gui:dock', (e) => {

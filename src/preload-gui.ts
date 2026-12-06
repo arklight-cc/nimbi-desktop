@@ -9,9 +9,12 @@ type Rect = { x: number; y: number; width: number; height: number };
 
 contextBridge.exposeInMainWorld('nimbiDesktop', {
   language: String(ipcRenderer.sendSync('nimbi-gui:language') ?? ''),
-  // her window's place, and the frame she shows inside (she may be larger than it, cut at its edges)
-  stage: (r: Rect, view?: Rect) =>
-    ipcRenderer.send('nimbi-gui:stage', { x: +r.x, y: +r.y, width: +r.width, height: +r.height }, view ? { x: +view.x, y: +view.y, width: +view.width, height: +view.height } : null),
+  // her window's place, the frame she shows inside (she may be larger than it, cut at its edges), and the GUI's
+  // boxes over her (cut out of her, so they look in front of her)
+  stage: (r: Rect, view?: Rect, over?: Rect[]) => {
+    const plain = (x: Rect) => ({ x: +x.x, y: +x.y, width: +x.width, height: +x.height });
+    ipcRenderer.send('nimbi-gui:stage', plain(r), view ? plain(view) : null, Array.isArray(over) ? over.slice(0, 16).map(plain) : []);
+  },
   dock: () => ipcRenderer.send('nimbi-gui:dock'),
   undock: () => ipcRenderer.send('nimbi-gui:undock'),
   onDocked: (cb: (inside: boolean) => void) => {

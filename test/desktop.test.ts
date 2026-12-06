@@ -71,7 +71,7 @@ describe('the tray icon', () => {
   });
 });
 
-import { between, onScreen, rescale, shownAbove, shownIn } from '../src/place.ts';
+import { between, onScreen, rescale, shownAbove, shownIn, cutOut } from '../src/place.ts';
 
 describe('her window on a screen', () => {
   const big = { x: 0, y: 0, width: 1920, height: 1080 };
@@ -124,5 +124,16 @@ describe('moving her in and out of the GUI', () => {
     expect(shownIn({ x: 50, y: 100, width: 200, height: 100 }, view)).toEqual({ x: 50, y: 0, width: 150, height: 100 });
     // sunk below it
     expect(shownIn({ x: 200, y: 450, width: 200, height: 500 }, view)).toBeNull();
+  });
+  it('cuts the GUI boxes out of her', () => {
+    const r = { x: 0, y: 0, width: 100, height: 100 };
+    expect(cutOut(r, [])).toEqual([r]);
+    expect(cutOut(r, [{ x: 200, y: 0, width: 10, height: 10 }])).toEqual([r]);
+    // a box over her lower part: only the part above it is left
+    expect(cutOut(r, [{ x: -10, y: 60, width: 200, height: 100 }])).toEqual([{ x: 0, y: 0, width: 100, height: 60 }]);
+    // a box in her middle: four pieces around it, the same area as the rest
+    const parts = cutOut(r, [{ x: 40, y: 40, width: 20, height: 20 }]);
+    expect(parts).toHaveLength(4);
+    expect(parts.reduce((a, p) => a + p.width * p.height, 0)).toBe(100 * 100 - 20 * 20);
   });
 });
