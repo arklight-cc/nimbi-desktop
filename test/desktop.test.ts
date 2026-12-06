@@ -71,7 +71,7 @@ describe('the tray icon', () => {
   });
 });
 
-import { between, onScreen, rescale, shownAbove } from '../src/place.ts';
+import { between, onScreen, rescale, shownAbove, shownIn } from '../src/place.ts';
 
 describe('her window on a screen', () => {
   const big = { x: 0, y: 0, width: 1920, height: 1080 };
@@ -115,5 +115,14 @@ describe('moving her in and out of the GUI', () => {
     expect(shownAbove({ x: 0, y: 100, width: 50, height: 300 }, 400)).toBe(300);
     expect(shownAbove({ x: 0, y: 300, width: 50, height: 300 }, 400)).toBe(100);
     expect(shownAbove({ x: 0, y: 500, width: 50, height: 300 }, 400)).toBe(0);
+  });
+  it('shows only what is inside the frame of her place', () => {
+    const view = { x: 100, y: 100, width: 400, height: 300 };
+    // larger than the frame: her legs below it are cut away
+    expect(shownIn({ x: 200, y: 110, width: 200, height: 500 }, view)).toEqual({ x: 0, y: 0, width: 200, height: 290 });
+    // wider than the frame on the left
+    expect(shownIn({ x: 50, y: 100, width: 200, height: 100 }, view)).toEqual({ x: 50, y: 0, width: 150, height: 100 });
+    // sunk below it
+    expect(shownIn({ x: 200, y: 450, width: 200, height: 500 }, view)).toBeNull();
   });
 });

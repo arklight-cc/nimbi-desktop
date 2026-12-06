@@ -15,7 +15,7 @@ import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { askCore } from './ask.ts';
 import { trayIcon } from './icon.ts';
 import { OptionError, type DesktopOptions } from './options.ts';
-import { between, onScreen, rescale, shownAbove, type Rect } from './place.ts';
+import { between, onScreen, rescale, shownIn, type Rect } from './place.ts';
 
 /** What an edition decides: its command line, and what has to be there before her body is shown. */
 export interface Edition {
@@ -76,6 +76,8 @@ let guiAccess: { url: string; token: string } | null = null;
 let docked: { outside: Rect; onTop: boolean } | null = null;
 /** Her place in the GUI (CSS pixels from its content's corner), as the GUI page last said. */
 let guiStage: Rect | null = null;
+/** The frame of her place in the GUI (window content coordinates): she shows only inside it. */
+let guiView: Rect | null = null;
 /** While she sinks out of one place and rises into the other. */
 let moving = false;
 
@@ -359,6 +361,7 @@ function openGui() {
   win.on('closed', () => {
     guiWin = null;
     guiStage = null;
+    guiView = null;
   });
   win.on('maximize', () => tellGui('nimbi-gui:maximized', true));
   win.on('unmaximize', () => tellGui('nimbi-gui:maximized', false));
@@ -383,10 +386,17 @@ function dockedPlace(): Rect | null {
   const c = guiWin.getContentBounds();
   return { x: c.x + guiStage.x, y: c.y + guiStage.y, width: guiStage.width, height: guiStage.height };
 }
-/** The bottom of her place in the GUI on the screen: below it she is cut away. */
-function stageLine(): number | null {
-  const p = dockedPlace();
-  return p ? p.y + p.height : null;
+/** The frame of her place in the GUI on the screen: outside it she is cut away (her stage when no frame is given). */
+function dockedView(): Rect | null {
+  if (!guiWin || guiWin.isDestroyed() || !guiStage) return null;
+  const c = guiWin.getContentBounds();
+  const v = guiView ?? guiStage;
+  return { x: c.x + v.x, y: c.y + v.y, width: v.width, height: v.height };
+}
+/** Cut her window to what is inside the frame (a 1 px speck when nothing is: an empty shape would show all). */
+function clipTo(win: BrowserWindow, b: Rect, view: Rect | null) {
+  if (!view) return win.setShape(WHOLE);
+  win.setShape([shownIn(b, view) ?? { x: 0, y: 0, width: 1, height: 1 }]);
 }
 /** Below the bottom of the screen she is on. */
 function belowScreen(r: Rect): Rect {
@@ -394,7 +404,7 @@ function belowScreen(r: Rect): Rect {
   return { ...r, y: d.y + d.height };
 }
 
-function slide(win: BrowserWindow, from: Rect, to: Rect, ms: number, ease: 'in' | 'out', line?: () => number | null): Promise<void> {
+function slide(win: BrowserWindow, from: Rect, to: Rect, ms: number, ease: 'in' | 'out', view?: () => Rect | null): Promise<void> {
   return new Promise((done) => {
     const t0 = Date.now();
     const step = () => {
@@ -402,11 +412,7 @@ function slide(win: BrowserWindow, from: Rect, to: Rect, ms: number, ease: 'in' 
       const t = (Date.now() - t0) / ms;
       const b = between(from, to, t, ease);
       win.setBounds(b);
-      const y = line?.();
-      if (y != null) {
-        const h = shownAbove(b, y);
-        win.setShape(h > 0 ? [{ x: 0, y: 0, width: b.width, height: h }] : [{ x: 0, y: 0, width: 1, height: 1 }]);
-      }
+      if (view) clipTo(win, b, view());
       if (t >= 1) return done();
       setTimeout(step, 16);
     };
@@ -427,14 +433,15 @@ async function bringIn() {
     docked = { outside, onTop: win.isAlwaysOnTop() };
     win.setAlwaysOnTop(false);
     win.setParentWindow(guiWin);
-    const start = { ...place, y: place.y + place.height };
+    // she rises from below the frame's bottom
+    const v = dockedView() ?? place;
+    const start = { ...place, y: Math.max(place.y, v.y + v.height) };
     win.setBounds(start);
     win.setShape([{ x: 0, y: 0, width: 1, height: 1 }]);
     if (!win.isVisible()) win.showInactive();
     tellDocked();
-    await slide(win, start, place, RISE_MS, 'out', stageLine);
+    await slide(win, start, place, RISE_MS, 'out', dockedView);
   } finally {
-    if (!win.isDestroyed()) win.setShape(WHOLE);
     moving = false;
     placeDocked();
   }
@@ -448,7 +455,8 @@ async function putOut() {
   moving = true;
   try {
     const from = win.getBounds();
-    await slide(win, from, { ...from, y: from.y + from.height }, SINK_MS, 'in', stageLine);
+    const v = dockedView();
+    await slide(win, from, { ...from, y: Math.max(from.y + from.height, v ? v.y + v.height : 0) }, SINK_MS, 'in', dockedView);
     docked = null;
     win.setParentWindow(null);
     win.setShape(WHOLE);
@@ -466,7 +474,9 @@ async function putOut() {
 
 function placeDocked() {
   const p = dockedPlace();
-  if (docked && !moving && bodyWin && p) bodyWin.setBounds(p);
+  if (!docked || moving || !bodyWin || !p) return;
+  bodyWin.setBounds(p);
+  clipTo(bodyWin, p, dockedView());
 }
 
 /** At once back where she was on the desktop: the GUI is closing (it keeps her place for next time, so it is not told). */
@@ -493,9 +503,11 @@ ipcMain.on('nimbi-gui:language', (e) => {
   // the GUI's own display language: '' follows the system (a setting of its own comes later)
   e.returnValue = '';
 });
-ipcMain.on('nimbi-gui:stage', (e, r: unknown) => {
+const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+ipcMain.on('nimbi-gui:stage', (e, r: unknown, view: unknown) => {
   if (!fromGui(e) || !isRect(r) || r.width < 40 || r.height < 40) return;
-  guiStage = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
+  guiStage = round(r);
+  guiView = isRect(view) && view.width > 0 && view.height > 0 ? round(view) : null;
   placeDocked();
 });
 ipcMain.on('nimbi-gui:dock', (e) => {

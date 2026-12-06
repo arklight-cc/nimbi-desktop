@@ -9,7 +9,9 @@ type Rect = { x: number; y: number; width: number; height: number };
 
 contextBridge.exposeInMainWorld('nimbiDesktop', {
   language: String(ipcRenderer.sendSync('nimbi-gui:language') ?? ''),
-  stage: (r: Rect) => ipcRenderer.send('nimbi-gui:stage', { x: +r.x, y: +r.y, width: +r.width, height: +r.height }),
+  // her window's place, and the frame she shows inside (she may be larger than it, cut at its edges)
+  stage: (r: Rect, view?: Rect) =>
+    ipcRenderer.send('nimbi-gui:stage', { x: +r.x, y: +r.y, width: +r.width, height: +r.height }, view ? { x: +view.x, y: +view.y, width: +view.width, height: +view.height } : null),
   dock: () => ipcRenderer.send('nimbi-gui:dock'),
   undock: () => ipcRenderer.send('nimbi-gui:undock'),
   onDocked: (cb: (inside: boolean) => void) => {

@@ -42,3 +42,16 @@ export function between(from: Rect, to: Rect, t: number, ease: 'in' | 'out'): Re
 export function shownAbove(win: Rect, lineY: number): number {
   return Math.max(0, Math.min(win.height, lineY - win.y));
 }
+
+/**
+ * The part of her window inside a box on the screen, in the window's own coordinates (her place in the GUI shows
+ * her only inside its frame: she may be larger than it, cut at its edges). Null when none of her is inside.
+ */
+export function shownIn(win: Rect, view: Rect): Rect | null {
+  const x0 = Math.max(win.x, view.x);
+  const y0 = Math.max(win.y, view.y);
+  const x1 = Math.min(win.x + win.width, view.x + view.width);
+  const y1 = Math.min(win.y + win.height, view.y + view.height);
+  if (x1 <= x0 || y1 <= y0) return null;
+  return { x: x0 - win.x, y: y0 - win.y, width: x1 - x0, height: y1 - y0 };
+}
