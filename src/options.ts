@@ -2,7 +2,7 @@
  * The desktop's command line. With nothing given it starts the core in the current folder and shows her body
  * floating on the desktop; no GUI yet (it comes as a part that can be left out).
  *
- *   nimbi-desktop [--run <folder>] [--kernel <nimbi.mjs>] [--body <page folder>] [--settings <body.json>]
+ *   nimbi-desktop [--run <folder>] [--kernel <nimbi.mjs>] [--body <page folder>] [--settings <body.json>] [--gui <page folder> [--open-gui]]
  *   nimbi-desktop --attach <host:port> --token-from <.env file> <variable> [--body ...] [--settings ...]
  *   nimbi-desktop --no-body
  */
@@ -19,6 +19,10 @@ export interface DesktopOptions {
   settings: string;
   /** Show her body only, for a core already running at this window address (no core started). */
   attach: string | null;
+  /** A built GUI page (nimbi-gui's dist, or any other), or null for none (docs/DESIGN.md §10.3). */
+  gui: string | null;
+  /** Open the GUI at start (otherwise from the tray or a right click on her). */
+  openGui: boolean;
   /** With attach: the body's token, from this .env file and variable (never on the command line). */
   tokenFrom: { file: string; variable: string } | null;
 }
@@ -27,7 +31,7 @@ export class OptionError extends Error {}
 
 /** The options from the words after the program (Electron's own switches are left out). */
 export function parseOptions(argv: readonly string[], cwd: string): DesktopOptions {
-  const o: DesktopOptions = { run: cwd, kernel: null, body: null, settings: '', attach: null, tokenFrom: null };
+  const o: DesktopOptions = { run: cwd, kernel: null, body: null, settings: '', attach: null, tokenFrom: null, gui: null, openGui: false };
   let noBody = false;
   const path = (p: string) => (isAbsolute(p) ? p : resolve(cwd, p));
   const words = argv.filter((w) => !w.startsWith('--inspect') && !w.startsWith('--remote-debugging'));
@@ -47,6 +51,12 @@ export function parseOptions(argv: readonly string[], cwd: string): DesktopOptio
         break;
       case '--body':
         o.body = path(value());
+        break;
+      case '--gui':
+        o.gui = path(value());
+        break;
+      case '--open-gui':
+        o.openGui = true;
         break;
       case '--settings':
         o.settings = path(value());
@@ -72,6 +82,7 @@ export function parseOptions(argv: readonly string[], cwd: string): DesktopOptio
         throw new OptionError(`unknown option ${w}`);
     }
   }
+  if (o.openGui && !o.gui) throw new OptionError('--open-gui needs --gui <a built GUI page folder>');
   if (noBody) o.body = null;
   else if (!o.body) throw new OptionError('which body? --body <a built body page folder> (or --no-body)');
   if (o.body && !o.settings) o.settings = join(o.run, 'body.json');

@@ -1,7 +1,7 @@
 // Builds the Electron main process into dist/main.cjs (electron itself stays outside).
 import { build } from 'esbuild';
 
-for (const [entry, out] of [['src/main.ts', 'dist/main.cjs'], ['src/preload.ts', 'dist/preload.cjs']]) await build({
+for (const [entry, out] of [['src/main.ts', 'dist/main.cjs'], ['src/preload.ts', 'dist/preload.cjs'], ['src/preload-gui.ts', 'dist/preload-gui.cjs']]) await build({
   entryPoints: [entry],
   bundle: true,
   platform: 'node',

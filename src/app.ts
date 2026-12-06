@@ -2,7 +2,8 @@
  * The desktop, the Electron side, shared by the editions (src/main.ts here, the Integrated edition; the Live2D
  * edition in nimbi-desktop-live2d): starts the core (or attaches to one already running), and shows her body
  * floating on the desktop: a body page (any engine's, built) in a transparent, frameless window that stays on
- * top; dragged to move, its place kept. A tray icon shows, hides and quits. No GUI yet.
+ * top; dragged to move, its place kept. A tray icon shows, hides and quits. With --gui, the GUI page opens from the
+ * tray or a right click on her, and she can sit inside it (docs/DESIGN.md §10).
  *
  * The desktop knows no model format: the body page carries its own engine (VRM, 2D avatars, ...).
  */
@@ -39,7 +40,10 @@ const debug = (m: string) => {
 process.on('uncaughtException', (e) => debug(`uncaught: ${e.stack ?? e}`));
 debug(`start, ${process.argv.length} words`);
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'nimbi-body', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'nimbi-body', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: 'nimbi-gui', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
 
 let opts: DesktopOptions;
 try {
@@ -63,6 +67,13 @@ let core: CoreProcess | null = null;
 let bodyWin: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
+let guiWin: BrowserWindow | null = null;
+/** The character's icon once known (for windows opened later). */
+let iconImage: Electron.NativeImage | null = null;
+/** The core's window and the token the GUI uses (the desktop's own; the body's when attached). */
+let guiAccess: { url: string; token: string } | null = null;
+/** While she sits inside the GUI: the part of it she fills, and where she was on the desktop. */
+let docked: { rect: Rect; outside: Rect; onTop: boolean } | null = null;
 
 /** Where the body window was (kept between runs). */
 const placeFile = () => join(app.getPath('userData'), 'body-window.json');
@@ -115,7 +126,8 @@ function resizeBody(share: number) {
 /** The display she is on and its bounds when last placed: a change of its size rescales her. */
 let shownOn: { id: number; bounds: Rect } | null = null;
 function savePlace() {
-  if (!bodyWin) return;
+  // inside the GUI her desktop place is kept as it was
+  if (!bodyWin || docked) return;
   try {
     const b = bodyWin.getBounds();
     const d = screen.getDisplayMatching(b);
@@ -164,6 +176,10 @@ function showBody(token: string) {
     if (!win.isDestroyed() && win.isVisible() && win.isAlwaysOnTop()) win.moveTop();
   }, 100);
   win.on('closed', () => clearInterval(raise));
+  // a right click on her opens the GUI
+  win.webContents.on('context-menu', () => {
+    if (opts.gui && guiAccess) Menu.buildFromTemplate([{ label: 'Open nimbi', click: openGui }]).popup({ window: win });
+  });
   win.on('moved', savePlace);
   win.on('resized', savePlace);
   win.on('close', (e) => {
@@ -199,7 +215,7 @@ let dragging: ReturnType<typeof setInterval> | null = null;
 ipcMain.on('nimbi:drag', (_e, start: boolean) => {
   if (dragging) clearInterval(dragging);
   dragging = null;
-  if (!bodyWin) return;
+  if (!bodyWin || docked) return;
   if (!start) return savePlace();
   const win = bodyWin;
   const from = screen.getCursorScreenPoint();
@@ -232,6 +248,7 @@ function updateTray() {
             { type: 'separator' as const },
           ]
         : []),
+      ...(opts.gui && guiAccess ? [{ label: 'Open nimbi', click: openGui }, { type: 'separator' as const }] : []),
       ...(core ? [{ label: 'Open the log folder', click: () => void shell.openPath(join(app.getPath('userData'), 'logs')) }] : []),
       { label: 'Quit', click: () => app.quit() },
     ]),
@@ -243,6 +260,7 @@ async function main() {
   tray = new Tray(nativeImage.createFromBuffer(trayIcon(32)).resize({ width: 16, height: 16 }));
   tray.setToolTip('nimbi');
   let bodyToken = '';
+  let desktopToken = '';
   if (opts.attach) {
     // her body only, for a core already running
     const env = readFileSync(opts.tokenFrom!.file, 'utf8');
@@ -267,9 +285,14 @@ async function main() {
     };
     core.start();
     bodyToken = tokens.body.token;
+    desktopToken = tokens.desktop.token;
   }
   // the character's icon (icon.png in its persona) for the tray, once the core is up; the drawn mark until then
   void useCharacterIcon(opts.attach ?? settingsWindowUrl(opts.settings), bodyToken);
+  if (opts.gui) {
+    serveGui(opts.gui);
+    guiAccess = { url: opts.attach ?? settingsWindowUrl(opts.settings), token: desktopToken || bodyToken };
+  }
   if (opts.body) {
     const more = edition.prepare ? await edition.prepare() : { roots: [] };
     if (!more) {
@@ -280,7 +303,108 @@ async function main() {
     showBody(bodyToken);
   }
   updateTray();
+  if (opts.openGui) openGui();
 }
+
+/** The GUI page's files (nothing outside its folder). */
+function serveGui(dir: string) {
+  const root = normalize(dir);
+  protocol.handle('nimbi-gui', (req) => {
+    const path = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '') || 'index.html';
+    const file = normalize(join(root, path));
+    if (!file.startsWith(root + sep) || !existsSync(file)) return new Response('not found', { status: 404 });
+    return net.fetch(pathToFileURL(file).href);
+  });
+}
+
+/** Opens the GUI (or brings it to the front): one window of frosted glass (docs/DESIGN.md §10.1). */
+function openGui() {
+  if (!guiAccess) return;
+  if (guiWin && !guiWin.isDestroyed()) {
+    if (guiWin.isMinimized()) guiWin.restore();
+    return guiWin.focus();
+  }
+  const win = new BrowserWindow({
+    width: 760,
+    height: 520,
+    minWidth: 600,
+    minHeight: 420,
+    frame: false,
+    backgroundMaterial: 'acrylic',
+    backgroundColor: '#00000000',
+    title: 'nimbi',
+    show: false,
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, 'preload-gui.cjs') },
+  });
+  if (iconImage) win.setIcon(iconImage);
+  const follow = () => placeDocked();
+  win.on('move', follow);
+  win.on('resize', follow);
+  // closing the GUI with her inside puts her back on the desktop: she never vanishes
+  win.on('close', () => undock());
+  win.on('closed', () => {
+    guiWin = null;
+  });
+  win.once('ready-to-show', () => win.show());
+  // the token after #: never sent anywhere
+  void win.loadURL(`nimbi-gui://page/index.html#url=${encodeURIComponent(guiAccess.url)}&token=${encodeURIComponent(guiAccess.token)}`);
+  guiWin = win;
+}
+
+/** She sits in this part of the GUI (CSS pixels from its content's corner), on top of it and moving with it. */
+function dock(rect: Rect) {
+  if (!bodyWin || !guiWin || guiWin.isDestroyed() || rect.width < 40 || rect.height < 40) return;
+  if (!docked) {
+    docked = { rect, outside: bodyWin.getBounds(), onTop: bodyWin.isAlwaysOnTop() };
+    bodyWin.setAlwaysOnTop(false);
+    bodyWin.setParentWindow(guiWin);
+    if (!bodyWin.isVisible()) bodyWin.showInactive();
+  }
+  docked.rect = rect;
+  placeDocked();
+  tellDocked();
+}
+
+function placeDocked() {
+  if (!docked || !bodyWin || !guiWin || guiWin.isDestroyed()) return;
+  const c = guiWin.getContentBounds();
+  bodyWin.setBounds({ x: c.x + docked.rect.x, y: c.y + docked.rect.y, width: docked.rect.width, height: docked.rect.height });
+}
+
+/** Back on the desktop where she was. */
+function undock() {
+  if (!docked || !bodyWin) return;
+  const was = docked;
+  docked = null;
+  bodyWin.setParentWindow(null);
+  bodyWin.setBounds(was.outside);
+  if (was.onTop) bodyWin.setAlwaysOnTop(true, onTopLevel);
+  tellDocked();
+}
+
+function tellDocked() {
+  if (guiWin && !guiWin.isDestroyed()) guiWin.webContents.send('nimbi-gui:docked', !!docked);
+}
+
+const isRect = (r: unknown): r is Rect =>
+  !!r && typeof r === 'object' && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite((r as Record<string, unknown>)[k]));
+const fromGui = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => !!guiWin && !guiWin.isDestroyed() && e.sender === guiWin.webContents;
+ipcMain.on('nimbi-gui:language', (e) => {
+  // the GUI's own display language: '' follows the system (a setting of its own comes later)
+  e.returnValue = '';
+});
+ipcMain.on('nimbi-gui:dock', (e, r: unknown) => {
+  if (fromGui(e) && isRect(r)) dock(r);
+});
+ipcMain.on('nimbi-gui:undock', (e) => {
+  if (fromGui(e)) undock();
+});
+ipcMain.on('nimbi-gui:docked?', (e) => {
+  if (fromGui(e)) tellDocked();
+});
+ipcMain.on('nimbi-gui:close', (e) => {
+  if (fromGui(e)) guiWin?.close();
+});
 
 /** Asks the core where the character's icon is and shows it in the tray. Keeps the drawn mark when there is none. */
 async function useCharacterIcon(url: string, token: string) {
@@ -290,6 +414,8 @@ async function useCharacterIcon(url: string, token: string) {
     if (!img || img.isEmpty()) return debug(`icon: ${file ? 'not an image' : 'none'}`);
     tray?.setImage(img.resize({ width: 16, height: 16, quality: 'best' }));
     bodyWin?.setIcon(img);
+    guiWin?.setIcon(img);
+    iconImage = img;
     debug('icon: from the persona');
   } catch (e) {
     debug(`icon: kept the drawn mark (${e instanceof Error ? e.message : String(e)})`);

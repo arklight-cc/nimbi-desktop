@@ -23,6 +23,12 @@ describe('the command line', () => {
     expect(() => parseOptions(['--attach', 'ws://127.0.0.1:7461', '--body', 'p'], cwd)).toThrow(/host:port/); // see options.ts
   });
 
+  it('a GUI page, opened at start only when asked', () => {
+    expect(parseOptions(['--body', 'p'], cwd)).toMatchObject({ gui: null, openGui: false });
+    expect(parseOptions(['--body', 'p', '--gui', 'gui/dist', '--open-gui'], cwd)).toMatchObject({ gui: join(cwd, 'gui', 'dist'), openGui: true });
+    expect(() => parseOptions(['--body', 'p', '--open-gui'], cwd)).toThrow(/needs --gui/);
+  });
+
   it('no body, or a body named; unknown options are errors', () => {
     expect(parseOptions(['--no-body'], cwd).body).toBeNull();
     expect(() => parseOptions([], cwd)).toThrow(/which body/);
