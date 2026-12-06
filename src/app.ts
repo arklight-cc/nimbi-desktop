@@ -15,7 +15,7 @@ import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { askCore } from './ask.ts';
 import { trayIcon } from './icon.ts';
 import { OptionError, type DesktopOptions } from './options.ts';
-import { between, cutOut, onScreen, rescale, shownIn, type Rect } from './place.ts';
+import { between, onScreen, rescale, type Rect } from './place.ts';
 
 /** What an edition decides: its command line, and what has to be there before her body is shown. */
 export interface Edition {
@@ -72,14 +72,10 @@ let guiWin: BrowserWindow | null = null;
 let iconImage: Electron.NativeImage | null = null;
 /** The core's window and the token the GUI uses (the desktop's own; the body's when attached). */
 let guiAccess: { url: string; token: string } | null = null;
-/** While she sits inside the GUI: the part of it she fills, and where she was on the desktop. */
+/** While she sits inside the GUI (drawn by the GUI page; her window hidden): where she was on the desktop. */
 let docked: { outside: Rect; onTop: boolean } | null = null;
-/** Her place in the GUI (CSS pixels from its content's corner), as the GUI page last said. */
-let guiStage: Rect | null = null;
-/** The frame of her place in the GUI (window content coordinates): she shows only inside it. */
-let guiView: Rect | null = null;
-/** The GUI's boxes over her (window content coordinates): cut out of her, so they look in front of her. */
-let guiOver: Rect[] = [];
+/** Her body page with its token, for the GUI to draw her inside it. */
+let bodyPage = '';
 /** While she sinks out of one place and rises into the other. */
 let moving = false;
 
@@ -203,7 +199,8 @@ function showBody(token: string) {
     updateTray();
   });
   // the token after #: never sent anywhere
-  void win.loadURL(`nimbi-body://page/index.html#token=${encodeURIComponent(token)}`);
+  bodyPage = `nimbi-body://page/index.html#token=${encodeURIComponent(token)}`;
+  void win.loadURL(bodyPage);
   bodyWin = win;
   savePlace();
   // the screens changed: her display's size changed (a remote desktop connected): as big for it as before;
@@ -248,7 +245,8 @@ function updateTray() {
     Menu.buildFromTemplate([
       ...(bodyWin
         ? [
-            { label: shown ? 'Hide her' : 'Show her', click: () => (shown ? bodyWin!.hide() : bodyWin!.show(), updateTray()) },
+            // inside the GUI she is shown there: showing her puts her out
+            { label: shown || docked ? 'Hide her' : 'Show her', click: () => (docked ? void putOut() : shown ? bodyWin!.hide() : bodyWin!.show(), updateTray()) },
             {
               label: 'Always on top',
               type: 'checkbox' as const,
@@ -355,16 +353,10 @@ function openGui() {
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, 'preload-gui.cjs') },
   });
   if (iconImage) win.setIcon(iconImage);
-  const follow = () => placeDocked();
-  win.on('move', follow);
-  win.on('resize', follow);
   // closing the GUI with her inside puts her back on the desktop: she never vanishes
   win.on('close', () => undockNow());
   win.on('closed', () => {
     guiWin = null;
-    guiStage = null;
-    guiView = null;
-    guiOver = [];
   });
   win.on('maximize', () => tellGui('nimbi-gui:maximized', true));
   win.on('unmaximize', () => tellGui('nimbi-gui:maximized', false));
@@ -376,114 +368,71 @@ function openGui() {
 
 /*
  * In and out of the GUI (docs/DESIGN.md §10.2): she sinks below the bottom of where she is and rises from the
- * bottom of where she goes. Inside the GUI the part of her window below her place is cut away (the window's
- * shape), so she goes down into the GUI and comes up out of it; on the desktop the screen's bottom edge does it.
+ * bottom of where she goes. Inside the GUI the GUI page draws her (her body page in it, under its boxes) and her
+ * window is hidden: one of her is shown at a time. The GUI does her sinking and rising inside it.
  */
 const SINK_MS = 450;
 const RISE_MS = 650;
-const WHOLE = [{ x: 0, y: 0, width: 100000, height: 100000 }];
 
-/** Her place in the GUI on the screen. */
-function dockedPlace(): Rect | null {
-  if (!guiWin || guiWin.isDestroyed() || !guiStage) return null;
-  const c = guiWin.getContentBounds();
-  return { x: c.x + guiStage.x, y: c.y + guiStage.y, width: guiStage.width, height: guiStage.height };
-}
-/** The frame of her place in the GUI on the screen: outside it she is cut away (her stage when no frame is given). */
-function dockedView(): Rect | null {
-  if (!guiWin || guiWin.isDestroyed() || !guiStage) return null;
-  const c = guiWin.getContentBounds();
-  const v = guiView ?? guiStage;
-  return { x: c.x + v.x, y: c.y + v.y, width: v.width, height: v.height };
-}
-/** Cut her window to what is inside the frame, less the GUI's boxes over her (a 1 px speck when nothing is left: an empty shape would show all). */
-function clipTo(win: BrowserWindow, b: Rect, view: Rect | null) {
-  if (!view) return win.setShape(WHOLE);
-  const inside = shownIn(b, view);
-  const c = guiWin && !guiWin.isDestroyed() ? guiWin.getContentBounds() : { x: 0, y: 0 };
-  const holes = guiOver.map((h) => ({ x: c.x + h.x - b.x, y: c.y + h.y - b.y, width: h.width, height: h.height }));
-  const parts = inside ? cutOut(inside, holes) : [];
-  win.setShape(parts.length ? parts : [{ x: 0, y: 0, width: 1, height: 1 }]);
-}
 /** Below the bottom of the screen she is on. */
 function belowScreen(r: Rect): Rect {
   const d = screen.getDisplayMatching(r).bounds;
   return { ...r, y: d.y + d.height };
 }
 
-function slide(win: BrowserWindow, from: Rect, to: Rect, ms: number, ease: 'in' | 'out', view?: () => Rect | null): Promise<void> {
+function slide(win: BrowserWindow, from: Rect, to: Rect, ms: number, ease: 'in' | 'out'): Promise<void> {
   return new Promise((done) => {
     const t0 = Date.now();
     const step = () => {
       if (win.isDestroyed()) return done();
       const t = (Date.now() - t0) / ms;
-      const b = between(from, to, t, ease);
-      win.setBounds(b);
-      if (view) clipTo(win, b, view());
+      win.setBounds(between(from, to, t, ease));
       if (t >= 1) return done();
       setTimeout(step, 16);
     };
     step();
   });
 }
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** From the desktop into her place in the GUI, on top of it and moving with it. */
+/** From the desktop into the GUI: she sinks off the screen, her window is hidden, and the GUI shows her rising. */
 async function bringIn() {
   const win = bodyWin;
-  if (moving || docked || !win || !dockedPlace()) return;
+  if (moving || docked || !win || !guiWin || guiWin.isDestroyed()) return;
   moving = true;
   try {
     const outside = win.getBounds();
     if (win.isVisible()) await slide(win, outside, belowScreen(outside), SINK_MS, 'in');
-    const place = dockedPlace();
-    if (!place) return;
     docked = { outside, onTop: win.isAlwaysOnTop() };
-    win.setAlwaysOnTop(false);
-    win.setParentWindow(guiWin);
-    // she rises from below the frame's bottom
-    const v = dockedView() ?? place;
-    const start = { ...place, y: Math.max(place.y, v.y + v.height) };
-    win.setBounds(start);
-    win.setShape([{ x: 0, y: 0, width: 1, height: 1 }]);
-    if (!win.isVisible()) win.showInactive();
+    win.hide();
+    win.setBounds(outside);
     tellDocked();
-    await slide(win, start, place, RISE_MS, 'out', dockedView);
   } finally {
     moving = false;
-    placeDocked();
+    updateTray();
   }
 }
 
-/** From the GUI back to where she was on the desktop. */
+/** From the GUI back to where she was on the desktop: the GUI shows her sinking, then she rises from the screen's bottom. */
 async function putOut() {
   const win = bodyWin;
   const was = docked;
   if (moving || !win || !was) return;
   moving = true;
   try {
-    const from = win.getBounds();
-    const v = dockedView();
-    await slide(win, from, { ...from, y: Math.max(from.y + from.height, v ? v.y + v.height : 0) }, SINK_MS, 'in', dockedView);
     docked = null;
-    win.setParentWindow(null);
-    win.setShape(WHOLE);
+    tellDocked();
+    await wait(SINK_MS);
     const start = belowScreen(was.outside);
     win.setBounds(start);
     if (was.onTop) win.setAlwaysOnTop(true, onTopLevel);
-    tellDocked();
+    win.showInactive();
     await slide(win, start, was.outside, RISE_MS, 'out');
   } finally {
-    if (!win.isDestroyed()) win.setShape(WHOLE);
     moving = false;
     savePlace();
+    updateTray();
   }
-}
-
-function placeDocked() {
-  const p = dockedPlace();
-  if (!docked || moving || !bodyWin || !p) return;
-  bodyWin.setBounds(p);
-  clipTo(bodyWin, p, dockedView());
 }
 
 /** At once back where she was on the desktop: the GUI is closing (it keeps her place for next time, so it is not told). */
@@ -491,11 +440,11 @@ function undockNow() {
   if (!docked || !bodyWin) return;
   const was = docked;
   docked = null;
-  bodyWin.setParentWindow(null);
-  bodyWin.setShape(WHOLE);
   bodyWin.setBounds(was.outside);
   if (was.onTop) bodyWin.setAlwaysOnTop(true, onTopLevel);
+  bodyWin.showInactive();
   savePlace();
+  updateTray();
 }
 
 function tellGui(channel: string, value: unknown) {
@@ -503,20 +452,14 @@ function tellGui(channel: string, value: unknown) {
 }
 const tellDocked = () => tellGui('nimbi-gui:docked', !!docked);
 
-const isRect = (r: unknown): r is Rect =>
-  !!r && typeof r === 'object' && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite((r as Record<string, unknown>)[k]));
 const fromGui = (e: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => !!guiWin && !guiWin.isDestroyed() && e.sender === guiWin.webContents;
 ipcMain.on('nimbi-gui:language', (e) => {
   // the GUI's own display language: '' follows the system (a setting of its own comes later)
   e.returnValue = '';
 });
-const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
-ipcMain.on('nimbi-gui:stage', (e, r: unknown, view: unknown, over: unknown) => {
-  if (!fromGui(e) || !isRect(r) || r.width < 40 || r.height < 40) return;
-  guiStage = round(r);
-  guiView = isRect(view) && view.width > 0 && view.height > 0 ? round(view) : null;
-  guiOver = Array.isArray(over) ? over.filter(isRect).slice(0, 400).map(round) : [];
-  placeDocked();
+// her body page (with its token) for the GUI to draw her in; '' with no body
+ipcMain.on('nimbi-gui:body', (e) => {
+  e.returnValue = fromGui(e) ? bodyPage : '';
 });
 ipcMain.on('nimbi-gui:dock', (e) => {
   if (fromGui(e)) void bringIn();
