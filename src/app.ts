@@ -11,6 +11,7 @@ import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
+import { askCore } from './ask.ts';
 import { trayIcon } from './icon.ts';
 import { OptionError, type DesktopOptions } from './options.ts';
 import { onScreen, rescale, type Rect } from './place.ts';
@@ -267,6 +268,8 @@ async function main() {
     core.start();
     bodyToken = tokens.body.token;
   }
+  // the character's icon (icon.png in its persona) for the tray, once the core is up; the drawn mark until then
+  void useCharacterIcon(opts.attach ?? settingsWindowUrl(opts.settings), bodyToken);
   if (opts.body) {
     const more = edition.prepare ? await edition.prepare() : { roots: [] };
     if (!more) {
@@ -277,6 +280,20 @@ async function main() {
     showBody(bodyToken);
   }
   updateTray();
+}
+
+/** Asks the core where the character's icon is and shows it in the tray. Keeps the drawn mark when there is none. */
+async function useCharacterIcon(url: string, token: string) {
+  try {
+    const [file] = await askCore({ url, token, line: 'icon' });
+    const img = file ? nativeImage.createFromPath(file) : null;
+    if (!img || img.isEmpty()) return debug(`icon: ${file ? 'not an image' : 'none'}`);
+    tray?.setImage(img.resize({ width: 16, height: 16, quality: 'best' }));
+    bodyWin?.setIcon(img);
+    debug('icon: from the persona');
+  } catch (e) {
+    debug(`icon: kept the drawn mark (${e instanceof Error ? e.message : String(e)})`);
+  }
 }
 
 /** The window address the body's settings name (default ws://127.0.0.1:7461). */
