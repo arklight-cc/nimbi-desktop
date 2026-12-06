@@ -515,7 +515,7 @@ ipcMain.on('nimbi-gui:stage', (e, r: unknown, view: unknown, over: unknown) => {
   if (!fromGui(e) || !isRect(r) || r.width < 40 || r.height < 40) return;
   guiStage = round(r);
   guiView = isRect(view) && view.width > 0 && view.height > 0 ? round(view) : null;
-  guiOver = Array.isArray(over) ? over.filter(isRect).slice(0, 16).map(round) : [];
+  guiOver = Array.isArray(over) ? over.filter(isRect).slice(0, 400).map(round) : [];
   placeDocked();
 });
 ipcMain.on('nimbi-gui:dock', (e) => {

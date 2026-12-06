@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('nimbiDesktop', {
   // boxes over her (cut out of her, so they look in front of her)
   stage: (r: Rect, view?: Rect, over?: Rect[]) => {
     const plain = (x: Rect) => ({ x: +x.x, y: +x.y, width: +x.width, height: +x.height });
-    ipcRenderer.send('nimbi-gui:stage', plain(r), view ? plain(view) : null, Array.isArray(over) ? over.slice(0, 16).map(plain) : []);
+    ipcRenderer.send('nimbi-gui:stage', plain(r), view ? plain(view) : null, Array.isArray(over) ? over.slice(0, 400).map(plain) : []);
   },
   dock: () => ipcRenderer.send('nimbi-gui:dock'),
   undock: () => ipcRenderer.send('nimbi-gui:undock'),
