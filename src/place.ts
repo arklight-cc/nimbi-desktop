@@ -29,3 +29,23 @@ export function rescale(win: Rect, from: Rect, to: Rect): Rect {
   const right = to.x + ((win.x + win.width - from.x) / from.width) * to.width;
   return { x: Math.round(right - width), y: Math.round(to.y + (win.y - from.y) * k), width, height };
 }
+
+export type Point = { x: number; y: number };
+
+/** Where in her window she was taken hold of, as shares of its width and height. */
+export function grabbedAt(win: Rect, at: Point): Point {
+  const share = (v: number, size: number) => (size > 0 ? Math.min(1, Math.max(0, v / size)) : 0.5);
+  return { x: share(at.x - win.x, win.width), y: share(at.y - win.y, win.height) };
+}
+
+/**
+ * Her window of this size with the pointer at the same share of it as where she was taken hold of: dragged
+ * between the GUI (small) and the desktop (her own size), the pointer stays on the same part of her.
+ */
+export function around(at: Point, grab: Point, size: { width: number; height: number }): Rect {
+  return { x: Math.round(at.x - grab.x * size.width), y: Math.round(at.y - grab.y * size.height), width: size.width, height: size.height };
+}
+
+export function contains(r: Rect, p: Point): boolean {
+  return p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
+}

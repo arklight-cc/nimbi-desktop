@@ -71,7 +71,7 @@ describe('the tray icon', () => {
   });
 });
 
-import { onScreen, rescale } from '../src/place.ts';
+import { around, contains, grabbedAt, onScreen, rescale } from '../src/place.ts';
 
 describe('her window on a screen', () => {
   const big = { x: 0, y: 0, width: 1920, height: 1080 };
@@ -98,5 +98,20 @@ describe('her window on a screen of another size', () => {
   it('on a display to the right', () => {
     const second = { x: 1920, y: 0, width: 1280, height: 800 };
     expect(rescale({ x: 700, y: 400, width: 480, height: 800 }, small, second)).toEqual({ x: 2620, y: 400, width: 480, height: 800 });
+  });
+});
+
+describe('dragging her between the GUI and the desktop', () => {
+  it('keeps the pointer on the same part of her when her size changes', () => {
+    const inside = { x: 100, y: 100, width: 200, height: 300 };
+    const grab = grabbedAt(inside, { x: 150, y: 175 });
+    expect(grab).toEqual({ x: 0.25, y: 0.25 });
+    // out on the desktop at her own size, the pointer a quarter in from her left and top
+    expect(around({ x: 1000, y: 500 }, grab, { width: 800, height: 1200 })).toEqual({ x: 800, y: 200, width: 800, height: 1200 });
+  });
+  it('says whether the pointer is over a window', () => {
+    const gui = { x: 0, y: 0, width: 760, height: 520 };
+    expect(contains(gui, { x: 10, y: 10 })).toBe(true);
+    expect(contains(gui, { x: 760, y: 10 })).toBe(false);
   });
 });

@@ -15,7 +15,7 @@ import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { askCore } from './ask.ts';
 import { trayIcon } from './icon.ts';
 import { OptionError, type DesktopOptions } from './options.ts';
-import { onScreen, rescale, type Rect } from './place.ts';
+import { around, contains, grabbedAt, onScreen, rescale, type Point, type Rect } from './place.ts';
 
 /** What an edition decides: its command line, and what has to be there before her body is shown. */
 export interface Edition {
@@ -73,7 +73,11 @@ let iconImage: Electron.NativeImage | null = null;
 /** The core's window and the token the GUI uses (the desktop's own; the body's when attached). */
 let guiAccess: { url: string; token: string } | null = null;
 /** While she sits inside the GUI: the part of it she fills, and where she was on the desktop. */
-let docked: { rect: Rect; outside: Rect; onTop: boolean } | null = null;
+let docked: { outside: Rect; onTop: boolean } | null = null;
+/** Her place in the GUI (CSS pixels from its content's corner), as the GUI page last said. */
+let guiStage: Rect | null = null;
+/** While she is dragged: where she was taken hold of, her size on the desktop, and where she was before. */
+let dragged: { grab: Point; outside: Rect; from: Rect; over: boolean } | null = null;
 
 /** Where the body window was (kept between runs). */
 const placeFile = () => join(app.getPath('userData'), 'body-window.json');
@@ -126,8 +130,8 @@ function resizeBody(share: number) {
 /** The display she is on and its bounds when last placed: a change of its size rescales her. */
 let shownOn: { id: number; bounds: Rect } | null = null;
 function savePlace() {
-  // inside the GUI her desktop place is kept as it was
-  if (!bodyWin || docked) return;
+  // inside the GUI (or on the way in or out) her desktop place is kept as it was
+  if (!bodyWin || docked || dragged) return;
   try {
     const b = bodyWin.getBounds();
     const d = screen.getDisplayMatching(b);
@@ -178,7 +182,12 @@ function showBody(token: string) {
   win.on('closed', () => clearInterval(raise));
   // a right click on her opens the GUI
   win.webContents.on('context-menu', () => {
-    if (opts.gui && guiAccess) Menu.buildFromTemplate([{ label: 'Open nimbi', click: openGui }]).popup({ window: win });
+    if (!opts.gui || !guiAccess) return;
+    const open = !!guiWin && !guiWin.isDestroyed();
+    Menu.buildFromTemplate([
+      { label: 'Open nimbi', click: openGui },
+      ...(open ? [docked ? { label: 'Put her outside', click: () => undock() } : { label: 'Bring her into nimbi', click: () => dock(win.getBounds()) }] : []),
+    ]).popup({ window: win });
   });
   win.on('moved', savePlace);
   win.on('resized', savePlace);
@@ -210,23 +219,46 @@ function showBody(token: string) {
 
 ipcMain.on('nimbi:interactive', (_e, on: boolean) => bodyWin?.setIgnoreMouseEvents(!on, { forward: true }));
 
-// dragging her: the window follows the pointer from mouse down (on her) to mouse up
+// dragging her: the window follows the pointer from mouse down (on her) to mouse up. With the GUI open, over it
+// she shrinks to her place in it and dropped there sits inside; dragged out of it she is her own size again and
+// stays where she is dropped (docs/DESIGN.md §10.2)
 let dragging: ReturnType<typeof setInterval> | null = null;
 ipcMain.on('nimbi:drag', (_e, start: boolean) => {
   if (dragging) clearInterval(dragging);
   dragging = null;
-  if (!bodyWin || docked) return;
-  if (!start) return savePlace();
+  if (!bodyWin) return;
+  if (!start) return drop();
   const win = bodyWin;
-  const from = screen.getCursorScreenPoint();
-  const at = win.getBounds();
+  const from = win.getBounds();
+  dragged = { grab: grabbedAt(from, screen.getCursorScreenPoint()), outside: docked ? docked.outside : from, from, over: !!docked };
   dragging = setInterval(() => {
-    if (win.isDestroyed()) return;
-    const now = screen.getCursorScreenPoint();
-    win.setBounds({ ...at, x: at.x + now.x - from.x, y: at.y + now.y - from.y });
+    if (win.isDestroyed() || !dragged) return;
+    const p = screen.getCursorScreenPoint();
+    const over = overGui(p);
+    if (over !== dragged.over) {
+      dragged.over = over;
+      tellGui('nimbi-gui:over', over);
+    }
+    win.setBounds(around(p, dragged.grab, over && guiStage ? guiStage : dragged.outside));
   }, 16);
 });
 
+/** The pointer is over the open GUI (it can take her). */
+function overGui(p: Point): boolean {
+  return !!guiWin && !guiWin.isDestroyed() && guiWin.isVisible() && !guiWin.isMinimized() && !!guiStage && contains(guiWin.getContentBounds(), p);
+}
+
+function drop() {
+  const d = dragged;
+  dragged = null;
+  if (!d || !bodyWin) return savePlace();
+  tellGui('nimbi-gui:over', false);
+  if (overGui(screen.getCursorScreenPoint())) {
+    if (docked) placeDocked();
+    else dock(d.from);
+  } else if (docked) undock(bodyWin.getBounds());
+  else savePlace();
+}
 function updateTray() {
   if (!tray) return;
   const shown = !!bodyWin?.isVisible();
@@ -306,11 +338,13 @@ async function main() {
   if (opts.openGui) openGui();
 }
 
-/** The GUI page's files (nothing outside its folder). */
+/** The GUI page's files (nothing outside its folder), and the character's icon. */
 function serveGui(dir: string) {
   const root = normalize(dir);
   protocol.handle('nimbi-gui', (req) => {
     const path = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '') || 'index.html';
+    // the character's icon, from the persona (the GUI shows it by her name)
+    if (path === 'character-icon.png') return iconImage ? new Response(new Uint8Array(iconImage.toPNG()), { headers: { 'content-type': 'image/png' } }) : new Response('none', { status: 404 });
     const file = normalize(join(root, path));
     if (!file.startsWith(root + sep) || !existsSync(file)) return new Response('not found', { status: 404 });
     return net.fetch(pathToFileURL(file).href);
@@ -325,10 +359,12 @@ function openGui() {
     return guiWin.focus();
   }
   const win = new BrowserWindow({
-    width: 760,
-    height: 520,
-    minWidth: 600,
-    minHeight: 420,
+    width: 900,
+    height: 600,
+    minWidth: 640,
+    minHeight: 440,
+    resizable: true,
+    maximizable: true,
     frame: false,
     backgroundMaterial: 'acrylic',
     backgroundColor: '#00000000',
@@ -341,50 +377,54 @@ function openGui() {
   win.on('move', follow);
   win.on('resize', follow);
   // closing the GUI with her inside puts her back on the desktop: she never vanishes
-  win.on('close', () => undock());
+  win.on('close', () => undock(undefined, true));
   win.on('closed', () => {
     guiWin = null;
+    guiStage = null;
   });
+  win.on('maximize', () => tellGui('nimbi-gui:maximized', true));
+  win.on('unmaximize', () => tellGui('nimbi-gui:maximized', false));
   win.once('ready-to-show', () => win.show());
   // the token after #: never sent anywhere
   void win.loadURL(`nimbi-gui://page/index.html#url=${encodeURIComponent(guiAccess.url)}&token=${encodeURIComponent(guiAccess.token)}`);
   guiWin = win;
 }
 
-/** She sits in this part of the GUI (CSS pixels from its content's corner), on top of it and moving with it. */
-function dock(rect: Rect) {
-  if (!bodyWin || !guiWin || guiWin.isDestroyed() || rect.width < 40 || rect.height < 40) return;
+/** She sits in her place in the GUI, on top of it and moving with it. outside: where she goes back to on the desktop. */
+function dock(outside: Rect) {
+  if (!bodyWin || !guiWin || guiWin.isDestroyed() || !guiStage) return;
   if (!docked) {
-    docked = { rect, outside: bodyWin.getBounds(), onTop: bodyWin.isAlwaysOnTop() };
+    docked = { outside, onTop: bodyWin.isAlwaysOnTop() };
     bodyWin.setAlwaysOnTop(false);
     bodyWin.setParentWindow(guiWin);
     if (!bodyWin.isVisible()) bodyWin.showInactive();
   }
-  docked.rect = rect;
   placeDocked();
   tellDocked();
 }
 
 function placeDocked() {
-  if (!docked || !bodyWin || !guiWin || guiWin.isDestroyed()) return;
+  if (!docked || dragged || !bodyWin || !guiWin || guiWin.isDestroyed() || !guiStage) return;
   const c = guiWin.getContentBounds();
-  bodyWin.setBounds({ x: c.x + docked.rect.x, y: c.y + docked.rect.y, width: docked.rect.width, height: docked.rect.height });
+  bodyWin.setBounds({ x: c.x + guiStage.x, y: c.y + guiStage.y, width: guiStage.width, height: guiStage.height });
 }
 
-/** Back on the desktop where she was. */
-function undock() {
+/** Back on the desktop: at, or where she was before she went in. quiet: the GUI is closing (it keeps her place for next time). */
+function undock(at?: Rect, quiet = false) {
   if (!docked || !bodyWin) return;
   const was = docked;
   docked = null;
   bodyWin.setParentWindow(null);
-  bodyWin.setBounds(was.outside);
+  bodyWin.setBounds(at ?? was.outside);
   if (was.onTop) bodyWin.setAlwaysOnTop(true, onTopLevel);
-  tellDocked();
+  savePlace();
+  if (!quiet) tellDocked();
 }
 
-function tellDocked() {
-  if (guiWin && !guiWin.isDestroyed()) guiWin.webContents.send('nimbi-gui:docked', !!docked);
+function tellGui(channel: string, value: unknown) {
+  if (guiWin && !guiWin.isDestroyed()) guiWin.webContents.send(channel, value);
 }
+const tellDocked = () => tellGui('nimbi-gui:docked', !!docked);
 
 const isRect = (r: unknown): r is Rect =>
   !!r && typeof r === 'object' && ['x', 'y', 'width', 'height'].every((k) => Number.isFinite((r as Record<string, unknown>)[k]));
@@ -393,11 +433,22 @@ ipcMain.on('nimbi-gui:language', (e) => {
   // the GUI's own display language: '' follows the system (a setting of its own comes later)
   e.returnValue = '';
 });
-ipcMain.on('nimbi-gui:dock', (e, r: unknown) => {
-  if (fromGui(e) && isRect(r)) dock(r);
+ipcMain.on('nimbi-gui:stage', (e, r: unknown) => {
+  if (!fromGui(e) || !isRect(r) || r.width < 40 || r.height < 40) return;
+  guiStage = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) };
+  placeDocked();
+});
+ipcMain.on('nimbi-gui:dock', (e) => {
+  if (fromGui(e) && bodyWin) dock(bodyWin.getBounds());
 });
 ipcMain.on('nimbi-gui:undock', (e) => {
   if (fromGui(e)) undock();
+});
+ipcMain.on('nimbi-gui:minimize', (e) => {
+  if (fromGui(e)) guiWin?.minimize();
+});
+ipcMain.on('nimbi-gui:maximize', (e) => {
+  if (fromGui(e) && guiWin) guiWin.isMaximized() ? guiWin.unmaximize() : guiWin.maximize();
 });
 ipcMain.on('nimbi-gui:docked?', (e) => {
   if (fromGui(e)) tellDocked();
