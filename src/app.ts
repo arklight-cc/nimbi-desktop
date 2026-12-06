@@ -15,7 +15,7 @@ import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { askCore } from './ask.ts';
 import { trayIcon } from './icon.ts';
 import { OptionError, type DesktopOptions } from './options.ts';
-import { around, contains, grabbedAt, onScreen, rescale, type Point, type Rect } from './place.ts';
+import { between, onScreen, rescale, shownAbove, type Rect } from './place.ts';
 
 /** What an edition decides: its command line, and what has to be there before her body is shown. */
 export interface Edition {
@@ -76,8 +76,8 @@ let guiAccess: { url: string; token: string } | null = null;
 let docked: { outside: Rect; onTop: boolean } | null = null;
 /** Her place in the GUI (CSS pixels from its content's corner), as the GUI page last said. */
 let guiStage: Rect | null = null;
-/** While she is dragged: where she was taken hold of, her size on the desktop, and where she was before. */
-let dragged: { grab: Point; outside: Rect; from: Rect; over: boolean } | null = null;
+/** While she sinks out of one place and rises into the other. */
+let moving = false;
 
 /** Where the body window was (kept between runs). */
 const placeFile = () => join(app.getPath('userData'), 'body-window.json');
@@ -131,7 +131,7 @@ function resizeBody(share: number) {
 let shownOn: { id: number; bounds: Rect } | null = null;
 function savePlace() {
   // inside the GUI (or on the way in or out) her desktop place is kept as it was
-  if (!bodyWin || docked || dragged) return;
+  if (!bodyWin || docked || moving) return;
   try {
     const b = bodyWin.getBounds();
     const d = screen.getDisplayMatching(b);
@@ -186,7 +186,7 @@ function showBody(token: string) {
     const open = !!guiWin && !guiWin.isDestroyed();
     Menu.buildFromTemplate([
       { label: 'Open nimbi', click: openGui },
-      ...(open ? [docked ? { label: 'Put her outside', click: () => undock() } : { label: 'Bring her into nimbi', click: () => dock(win.getBounds()) }] : []),
+      ...(open ? [docked ? { label: 'Put her outside', click: () => void putOut() } : { label: 'Bring her into nimbi', click: () => void bringIn() }] : []),
     ]).popup({ window: win });
   });
   win.on('moved', savePlace);
@@ -219,46 +219,24 @@ function showBody(token: string) {
 
 ipcMain.on('nimbi:interactive', (_e, on: boolean) => bodyWin?.setIgnoreMouseEvents(!on, { forward: true }));
 
-// dragging her: the window follows the pointer from mouse down (on her) to mouse up. With the GUI open, over it
-// she shrinks to her place in it and dropped there sits inside; dragged out of it she is her own size again and
-// stays where she is dropped (docs/DESIGN.md §10.2)
+// dragging her on the desktop: the window follows the pointer from mouse down (on her) to mouse up. Inside the GUI
+// she stays in her place (a button puts her out)
 let dragging: ReturnType<typeof setInterval> | null = null;
 ipcMain.on('nimbi:drag', (_e, start: boolean) => {
   if (dragging) clearInterval(dragging);
   dragging = null;
-  if (!bodyWin) return;
-  if (!start) return drop();
+  if (!bodyWin || docked || moving) return;
+  if (!start) return savePlace();
   const win = bodyWin;
-  const from = win.getBounds();
-  dragged = { grab: grabbedAt(from, screen.getCursorScreenPoint()), outside: docked ? docked.outside : from, from, over: !!docked };
+  const from = screen.getCursorScreenPoint();
+  const at = win.getBounds();
   dragging = setInterval(() => {
-    if (win.isDestroyed() || !dragged) return;
-    const p = screen.getCursorScreenPoint();
-    const over = overGui(p);
-    if (over !== dragged.over) {
-      dragged.over = over;
-      tellGui('nimbi-gui:over', over);
-    }
-    win.setBounds(around(p, dragged.grab, over && guiStage ? guiStage : dragged.outside));
+    if (win.isDestroyed()) return;
+    const now = screen.getCursorScreenPoint();
+    win.setBounds({ ...at, x: at.x + now.x - from.x, y: at.y + now.y - from.y });
   }, 16);
 });
 
-/** The pointer is over the open GUI (it can take her). */
-function overGui(p: Point): boolean {
-  return !!guiWin && !guiWin.isDestroyed() && guiWin.isVisible() && !guiWin.isMinimized() && !!guiStage && contains(guiWin.getContentBounds(), p);
-}
-
-function drop() {
-  const d = dragged;
-  dragged = null;
-  if (!d || !bodyWin) return savePlace();
-  tellGui('nimbi-gui:over', false);
-  if (overGui(screen.getCursorScreenPoint())) {
-    if (docked) placeDocked();
-    else dock(d.from);
-  } else if (docked) undock(bodyWin.getBounds());
-  else savePlace();
-}
 function updateTray() {
   if (!tray) return;
   const shown = !!bodyWin?.isVisible();
@@ -377,7 +355,7 @@ function openGui() {
   win.on('move', follow);
   win.on('resize', follow);
   // closing the GUI with her inside puts her back on the desktop: she never vanishes
-  win.on('close', () => undock(undefined, true));
+  win.on('close', () => undockNow());
   win.on('closed', () => {
     guiWin = null;
     guiStage = null;
@@ -390,35 +368,117 @@ function openGui() {
   guiWin = win;
 }
 
-/** She sits in her place in the GUI, on top of it and moving with it. outside: where she goes back to on the desktop. */
-function dock(outside: Rect) {
-  if (!bodyWin || !guiWin || guiWin.isDestroyed() || !guiStage) return;
-  if (!docked) {
-    docked = { outside, onTop: bodyWin.isAlwaysOnTop() };
-    bodyWin.setAlwaysOnTop(false);
-    bodyWin.setParentWindow(guiWin);
-    if (!bodyWin.isVisible()) bodyWin.showInactive();
+/*
+ * In and out of the GUI (docs/DESIGN.md §10.2): she sinks below the bottom of where she is and rises from the
+ * bottom of where she goes. Inside the GUI the part of her window below her place is cut away (the window's
+ * shape), so she goes down into the GUI and comes up out of it; on the desktop the screen's bottom edge does it.
+ */
+const SINK_MS = 450;
+const RISE_MS = 650;
+const WHOLE = [{ x: 0, y: 0, width: 100000, height: 100000 }];
+
+/** Her place in the GUI on the screen. */
+function dockedPlace(): Rect | null {
+  if (!guiWin || guiWin.isDestroyed() || !guiStage) return null;
+  const c = guiWin.getContentBounds();
+  return { x: c.x + guiStage.x, y: c.y + guiStage.y, width: guiStage.width, height: guiStage.height };
+}
+/** The bottom of her place in the GUI on the screen: below it she is cut away. */
+function stageLine(): number | null {
+  const p = dockedPlace();
+  return p ? p.y + p.height : null;
+}
+/** Below the bottom of the screen she is on. */
+function belowScreen(r: Rect): Rect {
+  const d = screen.getDisplayMatching(r).bounds;
+  return { ...r, y: d.y + d.height };
+}
+
+function slide(win: BrowserWindow, from: Rect, to: Rect, ms: number, ease: 'in' | 'out', line?: () => number | null): Promise<void> {
+  return new Promise((done) => {
+    const t0 = Date.now();
+    const step = () => {
+      if (win.isDestroyed()) return done();
+      const t = (Date.now() - t0) / ms;
+      const b = between(from, to, t, ease);
+      win.setBounds(b);
+      const y = line?.();
+      if (y != null) {
+        const h = shownAbove(b, y);
+        win.setShape(h > 0 ? [{ x: 0, y: 0, width: b.width, height: h }] : [{ x: 0, y: 0, width: 1, height: 1 }]);
+      }
+      if (t >= 1) return done();
+      setTimeout(step, 16);
+    };
+    step();
+  });
+}
+
+/** From the desktop into her place in the GUI, on top of it and moving with it. */
+async function bringIn() {
+  const win = bodyWin;
+  if (moving || docked || !win || !dockedPlace()) return;
+  moving = true;
+  try {
+    const outside = win.getBounds();
+    if (win.isVisible()) await slide(win, outside, belowScreen(outside), SINK_MS, 'in');
+    const place = dockedPlace();
+    if (!place) return;
+    docked = { outside, onTop: win.isAlwaysOnTop() };
+    win.setAlwaysOnTop(false);
+    win.setParentWindow(guiWin);
+    const start = { ...place, y: place.y + place.height };
+    win.setBounds(start);
+    win.setShape([{ x: 0, y: 0, width: 1, height: 1 }]);
+    if (!win.isVisible()) win.showInactive();
+    tellDocked();
+    await slide(win, start, place, RISE_MS, 'out', stageLine);
+  } finally {
+    if (!win.isDestroyed()) win.setShape(WHOLE);
+    moving = false;
+    placeDocked();
   }
-  placeDocked();
-  tellDocked();
+}
+
+/** From the GUI back to where she was on the desktop. */
+async function putOut() {
+  const win = bodyWin;
+  const was = docked;
+  if (moving || !win || !was) return;
+  moving = true;
+  try {
+    const from = win.getBounds();
+    await slide(win, from, { ...from, y: from.y + from.height }, SINK_MS, 'in', stageLine);
+    docked = null;
+    win.setParentWindow(null);
+    win.setShape(WHOLE);
+    const start = belowScreen(was.outside);
+    win.setBounds(start);
+    if (was.onTop) win.setAlwaysOnTop(true, onTopLevel);
+    tellDocked();
+    await slide(win, start, was.outside, RISE_MS, 'out');
+  } finally {
+    if (!win.isDestroyed()) win.setShape(WHOLE);
+    moving = false;
+    savePlace();
+  }
 }
 
 function placeDocked() {
-  if (!docked || dragged || !bodyWin || !guiWin || guiWin.isDestroyed() || !guiStage) return;
-  const c = guiWin.getContentBounds();
-  bodyWin.setBounds({ x: c.x + guiStage.x, y: c.y + guiStage.y, width: guiStage.width, height: guiStage.height });
+  const p = dockedPlace();
+  if (docked && !moving && bodyWin && p) bodyWin.setBounds(p);
 }
 
-/** Back on the desktop: at, or where she was before she went in. quiet: the GUI is closing (it keeps her place for next time). */
-function undock(at?: Rect, quiet = false) {
+/** At once back where she was on the desktop: the GUI is closing (it keeps her place for next time, so it is not told). */
+function undockNow() {
   if (!docked || !bodyWin) return;
   const was = docked;
   docked = null;
   bodyWin.setParentWindow(null);
-  bodyWin.setBounds(at ?? was.outside);
+  bodyWin.setShape(WHOLE);
+  bodyWin.setBounds(was.outside);
   if (was.onTop) bodyWin.setAlwaysOnTop(true, onTopLevel);
   savePlace();
-  if (!quiet) tellDocked();
 }
 
 function tellGui(channel: string, value: unknown) {
@@ -439,10 +499,10 @@ ipcMain.on('nimbi-gui:stage', (e, r: unknown) => {
   placeDocked();
 });
 ipcMain.on('nimbi-gui:dock', (e) => {
-  if (fromGui(e) && bodyWin) dock(bodyWin.getBounds());
+  if (fromGui(e)) void bringIn();
 });
 ipcMain.on('nimbi-gui:undock', (e) => {
-  if (fromGui(e)) undock();
+  if (fromGui(e)) void putOut();
 });
 ipcMain.on('nimbi-gui:minimize', (e) => {
   if (fromGui(e)) guiWin?.minimize();

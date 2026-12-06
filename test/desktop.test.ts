@@ -71,7 +71,7 @@ describe('the tray icon', () => {
   });
 });
 
-import { around, contains, grabbedAt, onScreen, rescale } from '../src/place.ts';
+import { between, onScreen, rescale, shownAbove } from '../src/place.ts';
 
 describe('her window on a screen', () => {
   const big = { x: 0, y: 0, width: 1920, height: 1080 };
@@ -101,17 +101,19 @@ describe('her window on a screen of another size', () => {
   });
 });
 
-describe('dragging her between the GUI and the desktop', () => {
-  it('keeps the pointer on the same part of her when her size changes', () => {
-    const inside = { x: 100, y: 100, width: 200, height: 300 };
-    const grab = grabbedAt(inside, { x: 150, y: 175 });
-    expect(grab).toEqual({ x: 0.25, y: 0.25 });
-    // out on the desktop at her own size, the pointer a quarter in from her left and top
-    expect(around({ x: 1000, y: 500 }, grab, { width: 800, height: 1200 })).toEqual({ x: 800, y: 200, width: 800, height: 1200 });
+describe('moving her in and out of the GUI', () => {
+  it('goes from one place to the other', () => {
+    const a = { x: 0, y: 0, width: 100, height: 200 };
+    const b = { x: 0, y: 400, width: 100, height: 200 };
+    expect(between(a, b, 0, 'in')).toEqual(a);
+    expect(between(a, b, 1, 'out')).toEqual(b);
+    // sinking starts slowly, rising ends slowly
+    expect(between(a, b, 0.5, 'in').y).toBeLessThan(200);
+    expect(between(a, b, 0.5, 'out').y).toBeGreaterThan(200);
   });
-  it('says whether the pointer is over a window', () => {
-    const gui = { x: 0, y: 0, width: 760, height: 520 };
-    expect(contains(gui, { x: 10, y: 10 })).toBe(true);
-    expect(contains(gui, { x: 760, y: 10 })).toBe(false);
+  it('shows only what is above the bottom of her place', () => {
+    expect(shownAbove({ x: 0, y: 100, width: 50, height: 300 }, 400)).toBe(300);
+    expect(shownAbove({ x: 0, y: 300, width: 50, height: 300 }, 400)).toBe(100);
+    expect(shownAbove({ x: 0, y: 500, width: 50, height: 300 }, 400)).toBe(0);
   });
 });

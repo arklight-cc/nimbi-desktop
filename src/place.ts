@@ -30,22 +30,15 @@ export function rescale(win: Rect, from: Rect, to: Rect): Rect {
   return { x: Math.round(right - width), y: Math.round(to.y + (win.y - from.y) * k), width, height };
 }
 
-export type Point = { x: number; y: number };
-
-/** Where in her window she was taken hold of, as shares of its width and height. */
-export function grabbedAt(win: Rect, at: Point): Point {
-  const share = (v: number, size: number) => (size > 0 ? Math.min(1, Math.max(0, v / size)) : 0.5);
-  return { x: share(at.x - win.x, win.width), y: share(at.y - win.y, win.height) };
+/** Where her window is a share t (0 to 1) of the way from one place to another, eased (ease: in, out). */
+export function between(from: Rect, to: Rect, t: number, ease: 'in' | 'out'): Rect {
+  const k = Math.min(1, Math.max(0, t));
+  const e = ease === 'in' ? k * k * k : 1 - (1 - k) ** 3;
+  const at = (a: number, b: number) => Math.round(a + (b - a) * e);
+  return { x: at(from.x, to.x), y: at(from.y, to.y), width: at(from.width, to.width), height: at(from.height, to.height) };
 }
 
-/**
- * Her window of this size with the pointer at the same share of it as where she was taken hold of: dragged
- * between the GUI (small) and the desktop (her own size), the pointer stays on the same part of her.
- */
-export function around(at: Point, grab: Point, size: { width: number; height: number }): Rect {
-  return { x: Math.round(at.x - grab.x * size.width), y: Math.round(at.y - grab.y * size.height), width: size.width, height: size.height };
-}
-
-export function contains(r: Rect, p: Point): boolean {
-  return p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
+/** How much of her window shows above a line on the screen (she sinks below the bottom of her place in the GUI). */
+export function shownAbove(win: Rect, lineY: number): number {
+  return Math.max(0, Math.min(win.height, lineY - win.y));
 }
