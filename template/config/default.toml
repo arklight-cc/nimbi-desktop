@@ -11,7 +11,4 @@ modules = []
 [window]
 enabled = true
 
-# which persona this character is: the folder holding persona.json, and the language pack's folder
-# [persona]
-# dir = "<the persona's language folder, e.g. nimbi-persona-default/ja>"
-# langDir = "<the language pack, e.g. nimbi-lang-ja>"
+# which persona and language pack ([persona] dir and langDir) are added by `nimbi new --lang <code>`
