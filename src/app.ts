@@ -329,7 +329,7 @@ function serveGui(dir: string) {
   });
 }
 
-/** Opens the GUI (or brings it to the front): one window of frosted glass (docs/DESIGN.md §10.1). */
+/** Opens the GUI (or brings it to the front): one window on Windows 11's Mica (docs/DESIGN.md §10.1). */
 function openGui() {
   if (!guiAccess) return;
   if (guiWin && !guiWin.isDestroyed()) {
@@ -344,7 +344,7 @@ function openGui() {
     resizable: true,
     maximizable: true,
     frame: false,
-    backgroundMaterial: 'acrylic',
+    backgroundMaterial: 'mica',
     backgroundColor: '#00000000',
     title: 'nimbi',
     show: false,
