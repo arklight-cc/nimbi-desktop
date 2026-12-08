@@ -111,3 +111,24 @@ export function switchArgs(argv: readonly string[], folder: string, bodySettings
   out.push('--open-gui');
   return out;
 }
+
+/**
+ * The kernel's nimbi new words for what the GUI asked (docs/DESIGN.md §4.3): a name and either a language (and a
+ * persona) from the template, or another character to copy (and its memory). A reason as a string when it is not one.
+ */
+export function newArgs(o: unknown, template: string): string[] | string {
+  const g = (o ?? {}) as { name?: unknown; lang?: unknown; persona?: unknown; from?: unknown; withMemory?: unknown };
+  const word = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(v) ? v : null);
+  const name = word(g.name);
+  if (!name) return 'a name of letters, digits, - and _';
+  if (g.from !== undefined && g.from !== '') {
+    const from = word(g.from);
+    if (!from) return 'which character to copy?';
+    return ['new', name, '--from', from, ...(g.withMemory === true ? ['--with-memory'] : [])];
+  }
+  const lang = typeof g.lang === 'string' && /^[a-z]{2,3}(?:-[A-Za-z]+)?$/.test(g.lang) ? g.lang : null;
+  if (!lang) return 'which language?';
+  const persona = g.persona === undefined || g.persona === '' ? null : word(g.persona);
+  if (g.persona && !persona) return 'which persona?';
+  return ['new', name, '--lang', lang, ...(persona ? ['--persona', persona] : []), '--template', template];
+}

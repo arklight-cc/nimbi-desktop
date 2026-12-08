@@ -15,7 +15,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, 
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { askCore } from './ask.ts';
 import { trayIcon } from './icon.ts';
-import { OptionError, switchArgs, type DesktopOptions } from './options.ts';
+import { newArgs, OptionError, switchArgs, type DesktopOptions } from './options.ts';
 import { between, onScreen, rescale, type Rect } from './place.ts';
 import { desktopWords } from './words.ts';
 
@@ -480,11 +480,13 @@ function kernelCli(args: string[]): Promise<{ code: number; out: string; err: st
     );
   });
 }
+/** The last line the kernel's command line printed, as JSON (lines before it may be warnings). */
+const lastJson = (out: string, none: string): unknown => JSON.parse(out.trim().split('\n').map((l) => l.trim()).filter(Boolean).at(-1) || none);
 async function characters(): Promise<Character[]> {
   if (!kernelPath) return [];
   const r = await kernelCli(['list', '--json']);
   if (r.code !== 0) throw new Error(r.err.trim() || `list failed (${r.code})`);
-  const all = JSON.parse(r.out.trim().split('\n').map((l) => l.trim()).filter(Boolean).at(-1) || '[]') as Omit<Character, 'current'>[];
+  const all = lastJson(r.out, '[]') as Omit<Character, 'current'>[];
   return all.map((c) => ({ ...c, current: samePath(c.path, opts.run) }));
 }
 ipcMain.handle('nimbi-gui:characters', async (e) => (fromGui(e) ? characters() : []));
@@ -500,6 +502,28 @@ ipcMain.handle('nimbi-gui:switch', async (e, name: unknown) => {
   app.relaunch({ args: switchArgs(process.argv.slice(1), c.path, existsSync(body) ? body : null) });
   app.quit();
   return '';
+});
+// making a character (docs/DESIGN.md §4.3): what it can be made in, then the kernel's nimbi new with the template
+// this desktop ships (its default config and a .env.example with names only); its keys go in by hand, in its folder
+ipcMain.handle('nimbi-gui:new-choices', async (e) => {
+  if (!fromGui(e) || !kernelPath) return { langs: [], personas: [] };
+  const r = await kernelCli(['langs', '--json']);
+  if (r.code !== 0) throw new Error(r.err.trim() || `langs failed (${r.code})`);
+  return lastJson(r.out, '{}');
+});
+ipcMain.handle('nimbi-gui:new', async (e, o: unknown) => {
+  if (!fromGui(e) || !kernelPath) return 'not allowed';
+  const n = newArgs(o, join(__dirname, '..', 'template'));
+  if (typeof n === 'string') return n;
+  const r = await kernelCli(n);
+  return r.code === 0 ? '' : r.err.trim().replace(/\s*\(nimbi help shows the usage\)$/, '') || `new failed (${r.code})`;
+});
+// a character's folder in the file manager (to fill in its .env); never its contents through the GUI
+ipcMain.handle('nimbi-gui:open-folder', async (e, name: unknown) => {
+  if (!fromGui(e) || typeof name !== 'string') return 'not allowed';
+  const c = (await characters()).find((x) => x.name === name);
+  if (!c || !c.exists) return `no character "${name}"`;
+  return shell.openPath(c.path);
 });
 ipcMain.on('nimbi-gui:dock', (e) => {
   if (fromGui(e)) void bringIn();

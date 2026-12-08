@@ -4,7 +4,7 @@ import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { listening, makeTokens } from '../src/core.ts';
 import { trayIcon } from '../src/icon.ts';
-import { OptionError, parseOptions, switchArgs } from '../src/options.ts';
+import { newArgs, OptionError, parseOptions, switchArgs } from '../src/options.ts';
 import { desktopWords } from '../src/words.ts';
 
 // an absolute folder on any system (join('C:', 'run') is not absolute on Linux)
@@ -43,6 +43,14 @@ describe('another character', () => {
     const argv = ['.', '--run', 'A', '--settings', 'a.json', '--gui', 'g', '--open-gui'];
     expect(switchArgs(argv, 'B', 'B/body.json')).toEqual(['.', '--gui', 'g', '--run', 'B', '--settings', 'B/body.json', '--open-gui']);
     expect(switchArgs(argv, 'B', null)).toEqual(['.', '--settings', 'a.json', '--gui', 'g', '--run', 'B', '--open-gui']);
+  });
+  it('makes a new one from a language and persona, or a copy of another', () => {
+    expect(newArgs({ name: 'aoi', lang: 'ja', persona: 'nimbi-persona-nimbi' }, 'T')).toEqual(['new', 'aoi', '--lang', 'ja', '--persona', 'nimbi-persona-nimbi', '--template', 'T']);
+    expect(newArgs({ name: 'aoi', lang: 'ja' }, 'T')).toEqual(['new', 'aoi', '--lang', 'ja', '--template', 'T']);
+    expect(newArgs({ name: 'b', from: 'nimbi', withMemory: true }, 'T')).toEqual(['new', 'b', '--from', 'nimbi', '--with-memory']);
+    expect(newArgs({ name: '../x', lang: 'ja' }, 'T')).toBeTypeOf('string');
+    expect(newArgs({ name: 'a', lang: 'ja; rm' }, 'T')).toBeTypeOf('string');
+    expect(newArgs({ name: 'a', lang: 'ja', persona: '--from' }, 'T')).toBeTypeOf('string');
   });
   it('the tray speaks Japanese on a Japanese system', () => {
     expect(desktopWords('ja').quit).toBe('終了');
