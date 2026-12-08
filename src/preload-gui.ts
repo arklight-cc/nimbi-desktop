@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('nimbiDesktop', {
   // another core took the place of the running one (a switch, or started again to take edits)
   onMoved: (cb: (to: { url: string; token: string; bodyPage: string }) => void) =>
     ipcRenderer.on('nimbi-gui:moved', (_e, to: { url: string; token: string; bodyPage: string }) => cb(to)),
+  // she goes away (sinks) before the core is changed; onMoved brings the new one
+  onAway: (cb: () => void) => ipcRenderer.on('nimbi-gui:away', () => cb()),
   dock: () => ipcRenderer.send('nimbi-gui:dock'),
   undock: () => ipcRenderer.send('nimbi-gui:undock'),
   onDocked: (cb: (inside: boolean) => void) => {

@@ -379,6 +379,9 @@ function changeCore(run: string, settings: string): Promise<string> {
 async function changeNow(run: string, settings: string): Promise<string> {
   if (!kernelPath) return 'attached to a core: nothing to start';
   changing = true;
+  // she goes away first (sinks below the screen, or below the GUI), then the core is changed, then the new
+  // character's body rises where she was
+  const back = await sinkAway();
   try {
     const old = core;
     core = null;
@@ -404,13 +407,61 @@ async function changeNow(run: string, settings: string): Promise<string> {
     void useCharacterIcon(url, t.body);
     loads++;
     bodyPage = `nimbi-body://page/index.html?n=${loads}#token=${encodeURIComponent(t.body)}`;
-    if (bodyWin && !bodyWin.isDestroyed()) void bodyWin.loadURL(bodyPage);
-    // the GUI stays open as it is: only its connection and her body in it move to the new core
+    // the GUI stays open as it is: only its connection and her body in it move to the new core (it raises her there)
     if (guiWin && !guiWin.isDestroyed()) guiWin.webContents.send('nimbi-gui:moved', { url, token: t.desktop, bodyPage });
+    if (bodyWin && !bodyWin.isDestroyed()) {
+      await bodyWin.loadURL(bodyPage).catch(() => {});
+      await wait(MODEL_MS);
+      if (back) await riseBack(back);
+    }
     updateTray();
     return '';
   } finally {
     changing = false;
+  }
+}
+
+/** Time for the new body page to load its model before she rises. */
+const MODEL_MS = 1200;
+/** Where she was before she went away for a core change, until she is back (kept over one that could not start). */
+let awayFrom: Rect | null = null;
+
+/** Her body goes away for a core change: where she was on the desktop, to come back there (null: not shown there). */
+async function sinkAway(): Promise<Rect | null> {
+  const win = bodyWin;
+  if (docked) {
+    tellGui('nimbi-gui:away', true);
+    await wait(SINK_MS);
+    return null;
+  }
+  if (awayFrom) return awayFrom;
+  if (!win || win.isDestroyed() || !win.isVisible() || moving) return null;
+  moving = true;
+  try {
+    const place = win.getBounds();
+    await slide(win, place, belowScreen(place), SINK_MS, 'in');
+    win.hide();
+    win.setBounds(place);
+    awayFrom = place;
+    return place;
+  } finally {
+    moving = false;
+  }
+}
+
+/** The new character's body rises from the screen's bottom to where the one before was. */
+async function riseBack(place: Rect) {
+  const win = bodyWin;
+  awayFrom = null;
+  if (!win || win.isDestroyed() || docked || moving) return;
+  moving = true;
+  try {
+    const start = belowScreen(place);
+    win.setBounds(start);
+    win.showInactive();
+    await slide(win, start, place, RISE_MS, 'out');
+  } finally {
+    moving = false;
   }
 }
 
