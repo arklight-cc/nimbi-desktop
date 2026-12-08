@@ -8,14 +8,15 @@
  * The desktop knows no model format: the body page carries its own engine (VRM, 2D avatars, ...).
  */
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { askCore } from './ask.ts';
 import { trayIcon } from './icon.ts';
-import { newArgs, OptionError, switchArgs, type DesktopOptions } from './options.ts';
+import { applyEnv, parseEnv } from './envfile.ts';
+import { newArgs, OptionError, type DesktopOptions } from './options.ts';
 import { between, onScreen, rescale, type Rect } from './place.ts';
 import { desktopWords } from './words.ts';
 
@@ -82,6 +83,12 @@ let docked: { outside: Rect; onTop: boolean } | null = null;
 let bodyPage = '';
 /** While she sinks out of one place and rises into the other. */
 let moving = false;
+/** The body settings the page is served (the running character's). */
+let bodySettings = '';
+/** After switching characters: the one before, to go back to if the new one cannot start. */
+let previous: { run: string; settings: string } | null = null;
+/** While the core is being changed (switching, or started again to take edits): no second change at once. */
+let changing = false;
 
 /** Where the body window was (kept between runs). */
 const placeFile = () => join(app.getPath('userData'), 'body-window.json');
@@ -149,11 +156,12 @@ function savePlace() {
 }
 
 /** The body page's files (from the first of the folders that has each), and body.json as the settings file (nothing outside the folders). */
-function serveBody(dirs: string[], settings: string) {
+function serveBody(dirs: string[]) {
   const roots = dirs.map((d) => normalize(d));
   protocol.handle('nimbi-body', (req) => {
     const path = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '') || 'index.html';
-    if (path === 'body.json') return net.fetch(pathToFileURL(settings).href);
+    // the running character's settings (they change with the character)
+    if (path === 'body.json') return net.fetch(pathToFileURL(bodySettings).href);
     for (const root of roots) {
       const file = normalize(join(root, path));
       if (!file.startsWith(root + sep)) return new Response('not found', { status: 404 });
@@ -289,39 +297,12 @@ async function main() {
     // never a second core (two bots on one token, two windows on one port)
     const url = settingsWindowUrl(opts.settings);
     if (await listening(url)) throw new Error(`a core is already running at ${url}; stop it, or show her body for it with --attach ${url.replace(/^wss?:\/\//, '')} --token-from <.env> <variable>`);
-    const tokens = makeTokens();
     kernelPath = findKernel(opts.kernel, opts.run, __dirname);
-    core = new CoreProcess({ kernel: kernelPath, runDir: opts.run, logFile: join(app.getPath('userData'), 'logs', 'core.log'), tokens: [tokens.desktop, tokens.body],
-      // the core's body module works out her pose from the same settings the page is shown with
-      ...(opts.settings ? { env: { NIMBI_BODY_SETTINGS: opts.settings } } : {}),
-    });
-    core.onExit = (code) => {
-      const why = core?.errLines ?? [];
-      core = null;
-      if (quitting) return;
-      const stopped = words().coreStopped(String(code), join(app.getPath('userData'), 'logs'));
-      const detail = [...why.slice(-3), '', stopped].join('\n').trim();
-      if (!opts.back) {
-        dialog.showErrorBox('nimbi', detail);
-        return app.quit();
-      }
-      // just switched to a character that cannot start (its .env not filled in, ...): back to the one before
-      const back = opts.back;
-      const pick = dialog.showMessageBoxSync({ type: 'error', title: 'nimbi', message: words().cannotStart, detail, buttons: [words().goBack, words().quit2], defaultId: 0, cancelId: 1 });
-      void (async () => {
-        if (pick === 0) {
-          const before = (await characters().catch(() => [])).find((c) => samePath(c.path, back.run));
-          if (before) await kernelCli(['use', before.name]);
-          app.relaunch({ args: switchArgs(process.argv.slice(1), back.run, back.settings || null) });
-        }
-        quitting = true;
-        app.quit();
-      })();
-    };
-    core.start();
-    bodyToken = tokens.body.token;
-    desktopToken = tokens.desktop.token;
+    const t = startCore();
+    bodyToken = t.body;
+    desktopToken = t.desktop;
   }
+  bodySettings = opts.settings;
   // the character's icon (icon.png in its persona) for the tray, once the core is up; the drawn mark until then
   void useCharacterIcon(opts.attach ?? settingsWindowUrl(opts.settings), bodyToken);
   if (opts.gui) {
@@ -334,11 +315,86 @@ async function main() {
       quitting = true;
       return app.quit();
     }
-    serveBody([opts.body, ...more.roots], opts.settings);
+    serveBody([opts.body, ...more.roots]);
     showBody(bodyToken);
   }
   updateTray();
   if (opts.openGui) openGui();
+}
+
+/** Starts the core in opts.run with new launch tokens; the tokens for the body and the desktop (the GUI). */
+function startCore(): { body: string; desktop: string } {
+  const tokens = makeTokens();
+  const c = new CoreProcess({ kernel: kernelPath, runDir: opts.run, logFile: join(app.getPath('userData'), 'logs', 'core.log'), tokens: [tokens.desktop, tokens.body],
+    // the core's body module works out her pose from the same settings the page is shown with
+    ...(opts.settings ? { env: { NIMBI_BODY_SETTINGS: opts.settings } } : {}),
+  });
+  c.onExit = (code) => onCoreExit(c, code);
+  c.start();
+  core = c;
+  return { body: tokens.body.token, desktop: tokens.desktop.token };
+}
+
+/** The core stopped by itself: why, and (after a switch) back to the one before; else nimbi ends. */
+function onCoreExit(c: CoreProcess, code: number | null) {
+  if (core !== c) return; // one stopped on purpose (switching, taking edits)
+  core = null;
+  if (quitting) return;
+  const stopped = words().coreStopped(String(code), join(app.getPath('userData'), 'logs'));
+  const detail = [...c.errLines.slice(-3), '', stopped].join('\n').trim();
+  const back = previous;
+  if (!back || samePath(back.run, opts.run)) {
+    dialog.showErrorBox('nimbi', detail);
+    return app.quit();
+  }
+  // a character just switched to that cannot start (its .env not filled in, ...): back to the one before
+  const pick = dialog.showMessageBoxSync({ type: 'error', title: 'nimbi', message: words().cannotStart, detail, buttons: [words().goBack, words().quit2], defaultId: 0, cancelId: 1 });
+  if (pick !== 0) return app.quit();
+  void (async () => {
+    const before = (await characters().catch(() => [])).find((x) => samePath(x.path, back.run));
+    if (before) await kernelCli(['use', before.name]);
+    previous = null;
+    await changeCore(back.run, back.settings);
+  })();
+}
+
+/**
+ * Stops the core and starts one in this folder with these body settings, without starting the app again: her
+ * body page and the GUI are loaded again with the new tokens once its window answers (switching characters, or
+ * the same one again to take edits to its persona or .env). '' when it went ahead, else why not.
+ */
+async function changeCore(run: string, settings: string): Promise<string> {
+  if (!kernelPath) return 'attached to a core: nothing to start';
+  if (changing) return 'busy';
+  changing = true;
+  try {
+    const old = core;
+    core = null;
+    await old?.stop();
+    opts.run = run;
+    opts.settings = settings;
+    bodySettings = settings;
+    const url = settingsWindowUrl(settings);
+    const t = startCore();
+    const c = core;
+    if (opts.gui) guiAccess = { url, token: t.desktop };
+    // its window answers once its modules are up (a minute at most)
+    for (let i = 0; i < 120 && core === c && !(await listening(url)); i++) await new Promise((r) => setTimeout(r, 500));
+    if (core !== c) return 'it stopped while starting';
+    void useCharacterIcon(url, t.body);
+    bodyPage = `nimbi-body://page/index.html#token=${encodeURIComponent(t.body)}`;
+    if (bodyWin && !bodyWin.isDestroyed()) void bodyWin.loadURL(bodyPage);
+    if (guiWin && !guiWin.isDestroyed()) void guiWin.loadURL(guiUrl());
+    updateTray();
+    return '';
+  } finally {
+    changing = false;
+  }
+}
+
+/** The GUI page with the core's window and its token (after #: never sent anywhere). */
+function guiUrl(): string {
+  return `nimbi-gui://page/index.html#url=${encodeURIComponent(guiAccess!.url)}&token=${encodeURIComponent(guiAccess!.token)}`;
 }
 
 /** The GUI page's files (nothing outside its folder), and the character's icon. */
@@ -384,8 +440,7 @@ function openGui() {
   win.on('maximize', () => tellGui('nimbi-gui:maximized', true));
   win.on('unmaximize', () => tellGui('nimbi-gui:maximized', false));
   win.once('ready-to-show', () => win.show());
-  // the token after #: never sent anywhere
-  void win.loadURL(`nimbi-gui://page/index.html#url=${encodeURIComponent(guiAccess.url)}&token=${encodeURIComponent(guiAccess.token)}`);
+  void win.loadURL(guiUrl());
   guiWin = win;
 }
 
@@ -506,18 +561,95 @@ async function characters(): Promise<Character[]> {
   return all.map((c) => ({ ...c, current: samePath(c.path, opts.run) }));
 }
 ipcMain.handle('nimbi-gui:characters', async (e) => (fromGui(e) ? characters() : []));
-// another character: marked as the one used last, then the desktop starts again with its folder (and its body.json)
+// another character: marked as the one used last, then its core started in its folder (and its own body.json when it
+// has one) in place of this one; the app keeps running
 ipcMain.handle('nimbi-gui:switch', async (e, name: unknown) => {
   if (!fromGui(e) || typeof name !== 'string') return 'not allowed';
-  const c = (await characters()).find((x) => x.name === name);
-  if (!c || !c.exists) return `no character "${name}"`;
+  const c = await characterNamed(name);
+  if (typeof c === 'string') return c;
   if (c.current) return '';
   const r = await kernelCli(['use', name]);
   if (r.code !== 0) return r.err.trim() || `use failed (${r.code})`;
   const body = join(c.path, 'body.json');
-  app.relaunch({ args: switchArgs(process.argv.slice(1), c.path, existsSync(body) ? body : null, { run: opts.run, settings: opts.settings }) });
-  app.quit();
-  return '';
+  previous = { run: opts.run, settings: opts.settings };
+  return changeCore(c.path, existsSync(body) ? body : opts.settings);
+});
+// the running character again, to take edits to its persona or .env
+ipcMain.handle('nimbi-gui:reload', async (e) => (fromGui(e) ? changeCore(opts.run, opts.settings) : 'not allowed'));
+
+async function characterNamed(name: string): Promise<Character | string> {
+  const c = (await characters()).find((x) => x.name === name);
+  return c && c.exists ? c : `no character "${name}"`;
+}
+/** A listed character's files (its .env, its persona folder), from its config by the kernel's command line. */
+async function filesOf(name: string): Promise<{ env: string; persona: string } | string> {
+  const c = await characterNamed(name);
+  if (typeof c === 'string') return c;
+  const r = await kernelCli(['where', name, '--json']);
+  if (r.code !== 0) return r.err.trim() || `where failed (${r.code})`;
+  const w = lastJson(r.out, '{}') as { env?: string; persona?: string };
+  return w.env && w.persona ? { env: w.env, persona: w.persona } : 'its files are not known';
+}
+const say = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// the persona editor (docs/DESIGN.md §10): a character's persona.json, read and written whole (a copy of the one
+// before kept in the app's folder); the core takes it when started again
+ipcMain.handle('nimbi-gui:persona-read', async (e, name: unknown) => {
+  if (!fromGui(e) || typeof name !== 'string') return { error: 'not allowed' };
+  const f = await filesOf(name);
+  if (typeof f === 'string') return { error: f };
+  try {
+    return { dir: f.persona, text: readFileSync(join(f.persona, 'persona.json'), 'utf8') };
+  } catch (x) {
+    return { error: say(x) };
+  }
+});
+ipcMain.handle('nimbi-gui:persona-write', async (e, name: unknown, text: unknown) => {
+  if (!fromGui(e) || typeof name !== 'string' || typeof text !== 'string') return 'not allowed';
+  const f = await filesOf(name);
+  if (typeof f === 'string') return f;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (x) {
+    return `not JSON: ${say(x)}`;
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'a persona is one JSON object';
+  try {
+    const file = join(f.persona, 'persona.json');
+    const kept = join(app.getPath('userData'), 'persona-backups');
+    mkdirSync(kept, { recursive: true });
+    if (existsSync(file)) copyFileSync(file, join(kept, `${name}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
+    writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+    return '';
+  } catch (x) {
+    return say(x);
+  }
+});
+
+// the .env editor: a character's keys and values (the GUI shows values hidden until asked), written back with only the
+// changed lines touched
+ipcMain.handle('nimbi-gui:env-read', async (e, name: unknown) => {
+  if (!fromGui(e) || typeof name !== 'string') return { error: 'not allowed' };
+  const f = await filesOf(name);
+  if (typeof f === 'string') return { error: f };
+  try {
+    return { entries: parseEnv(existsSync(f.env) ? readFileSync(f.env, 'utf8') : '') };
+  } catch (x) {
+    return { error: say(x) };
+  }
+});
+ipcMain.handle('nimbi-gui:env-write', async (e, name: unknown, entries: unknown) => {
+  if (!fromGui(e) || typeof name !== 'string' || !Array.isArray(entries)) return 'not allowed';
+  const f = await filesOf(name);
+  if (typeof f === 'string') return f;
+  try {
+    const list = entries.map((x) => ({ key: String((x as { key?: unknown }).key ?? ''), value: String((x as { value?: unknown }).value ?? '') }));
+    writeFileSync(f.env, applyEnv(existsSync(f.env) ? readFileSync(f.env, 'utf8') : '', list));
+    return '';
+  } catch (x) {
+    return say(x);
+  }
 });
 // making a character (docs/DESIGN.md §4.3): what it can be made in, then the kernel's nimbi new with the template
 // this desktop ships (its default config and a .env.example with names only); its keys go in by hand, in its folder

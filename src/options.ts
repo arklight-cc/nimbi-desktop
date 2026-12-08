@@ -25,15 +25,13 @@ export interface DesktopOptions {
   openGui: boolean;
   /** With attach: the body's token, from this .env file and variable (never on the command line). */
   tokenFrom: { file: string; variable: string } | null;
-  /** After switching characters: the one before (its folder and body settings), to go back to if this one cannot start. */
-  back: { run: string; settings: string } | null;
 }
 
 export class OptionError extends Error {}
 
 /** The options from the words after the program (Electron's own switches are left out). */
 export function parseOptions(argv: readonly string[], cwd: string): DesktopOptions {
-  const o: DesktopOptions = { run: cwd, kernel: null, body: null, settings: '', attach: null, tokenFrom: null, gui: null, openGui: false, back: null };
+  const o: DesktopOptions = { run: cwd, kernel: null, body: null, settings: '', attach: null, tokenFrom: null, gui: null, openGui: false };
   let noBody = false;
   const path = (p: string) => (isAbsolute(p) ? p : resolve(cwd, p));
   const words = argv.filter((w) => !w.startsWith('--inspect') && !w.startsWith('--remote-debugging'));
@@ -75,12 +73,6 @@ export function parseOptions(argv: readonly string[], cwd: string): DesktopOptio
         o.tokenFrom = { file, variable: value() };
         break;
       }
-      case '--back':
-        o.back = { run: path(value()), settings: o.back?.settings ?? '' };
-        break;
-      case '--back-settings':
-        o.back = { run: o.back?.run ?? '', settings: path(value()) };
-        break;
       case '--no-body':
         noBody = true;
         break;
@@ -94,32 +86,9 @@ export function parseOptions(argv: readonly string[], cwd: string): DesktopOptio
   if (noBody) o.body = null;
   else if (!o.body) throw new OptionError('which body? --body <a built body page folder> (or --no-body)');
   if (o.body && !o.settings) o.settings = join(o.run, 'body.json');
-  if (o.back && !o.back.run) o.back = null;
   if (o.attach && !o.tokenFrom) throw new OptionError('--attach needs --token-from <.env file> <variable> (the token is never on the command line)');
   if (o.attach && !o.body) throw new OptionError('--attach shows her body only; --no-body leaves nothing to do');
   return o;
-}
-
-/**
- * The words to start the desktop again with another character (docs/DESIGN.md §4.3): its folder as --run, its own
- * body.json as --settings when it has one (else the one given), and the GUI open. The rest stays as it was.
- */
-export function switchArgs(argv: readonly string[], folder: string, bodySettings: string | null, back: { run: string; settings: string } | null = null): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const w = argv[i]!;
-    if (w === '--run' || w === '--back' || w === '--back-settings' || (w === '--settings' && bodySettings)) {
-      i++;
-      continue;
-    }
-    if (w === '--open-gui') continue;
-    out.push(w);
-  }
-  out.push('--run', folder);
-  if (bodySettings) out.push('--settings', bodySettings);
-  if (back) out.push('--back', back.run, ...(back.settings ? ['--back-settings', back.settings] : []));
-  out.push('--open-gui');
-  return out;
 }
 
 /**

@@ -26,4 +26,11 @@ contextBridge.exposeInMainWorld('nimbiDesktop', {
   newChoices: () => ipcRenderer.invoke('nimbi-gui:new-choices'),
   newCharacter: (o: { name: string; lang?: string; persona?: string; from?: string; withMemory?: boolean }) => ipcRenderer.invoke('nimbi-gui:new', o),
   openFolder: (name: string) => ipcRenderer.invoke('nimbi-gui:open-folder', name),
+  // the running character started again (to take edits)
+  reload: () => ipcRenderer.invoke('nimbi-gui:reload'),
+  // a character's persona.json and .env, read and written ('' when written, else why not)
+  readPersona: (name: string) => ipcRenderer.invoke('nimbi-gui:persona-read', name),
+  writePersona: (name: string, text: string) => ipcRenderer.invoke('nimbi-gui:persona-write', name, text),
+  readEnv: (name: string) => ipcRenderer.invoke('nimbi-gui:env-read', name),
+  writeEnv: (name: string, entries: { key: string; value: string }[]) => ipcRenderer.invoke('nimbi-gui:env-write', name, entries),
 });
