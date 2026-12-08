@@ -341,7 +341,11 @@ function onCoreExit(c: CoreProcess, code: number | null) {
   core = null;
   if (quitting) return;
   const stopped = words().coreStopped(String(code), join(app.getPath('userData'), 'logs'));
-  const detail = [...c.errLines.slice(-3), '', stopped].join('\n').trim();
+  cannotStart([...c.errLines.slice(-3), '', stopped].join('\n').trim());
+}
+
+/** The core could not start or stopped: after a switch, back to the one before if wanted; else nimbi ends. */
+function cannotStart(detail: string) {
   const back = previous;
   if (!back || samePath(back.run, opts.run)) {
     dialog.showErrorBox('nimbi', detail);
@@ -361,11 +365,17 @@ function onCoreExit(c: CoreProcess, code: number | null) {
 /**
  * Stops the core and starts one in this folder with these body settings, without starting the app again: her
  * body page and the GUI are loaded again with the new tokens once its window answers (switching characters, or
- * the same one again to take edits to its persona or .env). '' when it went ahead, else why not.
+ * the same one again to take edits to its persona or .env). One change at a time: a second waits for the first.
+ * '' when it went ahead, else why not.
  */
-async function changeCore(run: string, settings: string): Promise<string> {
+let changes: Promise<unknown> = Promise.resolve();
+function changeCore(run: string, settings: string): Promise<string> {
+  const next = changes.then(() => changeNow(run, settings));
+  changes = next.catch(() => {});
+  return next;
+}
+async function changeNow(run: string, settings: string): Promise<string> {
   if (!kernelPath) return 'attached to a core: nothing to start';
-  if (changing) return 'busy';
   changing = true;
   try {
     const old = core;
@@ -376,11 +386,19 @@ async function changeCore(run: string, settings: string): Promise<string> {
     bodySettings = settings;
     const url = settingsWindowUrl(settings);
     const t = startCore();
-    const c = core;
+    const c = core as CoreProcess | null;
     if (opts.gui) guiAccess = { url, token: t.desktop };
-    // its window answers once its modules are up (a minute at most)
-    for (let i = 0; i < 120 && core === c && !(await listening(url)); i++) await new Promise((r) => setTimeout(r, 500));
+    // its window answers once its modules are up (two minutes at most: a first start loads its models)
+    let up = false;
+    for (let i = 0; i < 240 && core === c && !(up = await listening(url)); i++) await new Promise((r) => setTimeout(r, 500));
     if (core !== c) return 'it stopped while starting';
+    if (!up) {
+      // started but never answered: stopped, as one that could not start
+      core = null;
+      await c!.stop();
+      setTimeout(() => cannotStart([...c!.errLines.slice(-3), '', `${url}: no answer`].join('\n').trim()), 0);
+      return 'it did not answer';
+    }
     void useCharacterIcon(url, t.body);
     bodyPage = `nimbi-body://page/index.html#token=${encodeURIComponent(t.body)}`;
     if (bodyWin && !bodyWin.isDestroyed()) void bodyWin.loadURL(bodyPage);
@@ -568,6 +586,7 @@ ipcMain.handle('nimbi-gui:switch', async (e, name: unknown) => {
   const c = await characterNamed(name);
   if (typeof c === 'string') return c;
   if (c.current) return '';
+  if (changing) return 'busy';
   const r = await kernelCli(['use', name]);
   if (r.code !== 0) return r.err.trim() || `use failed (${r.code})`;
   const body = join(c.path, 'body.json');
