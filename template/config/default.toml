@@ -4,7 +4,7 @@
 [kernel]
 name = "nimbi"
 # the module packages (names, or paths from this folder) and which of their modules to run (empty: all)
-packages = [ "@arklight/nimbi-llm", "@arklight/nimbi-embed", "@arklight/nimbi-tts", "@arklight/nimbi-stt", "@arklight/nimbi-turn", "@arklight/nimbi-audio-in", "@arklight/nimbi-audio-out", "@arklight/nimbi-brain", "@arklight/nimbi-discord", "@arklight/nimbi-body" ]
+packages = [ "@arklight/nimbi-llm", "@arklight/nimbi-embed", "@arklight/nimbi-tts", "@arklight/nimbi-stt", "@arklight/nimbi-turn", "@arklight/nimbi-audio-in", "@arklight/nimbi-audio-out", "@arklight/nimbi-brain", "@arklight/nimbi-discord", "@arklight/nimbi-body/kernel" ]
 modules = []
 
 # the window the desktop and the GUI connect to (they make their own tokens at each start)

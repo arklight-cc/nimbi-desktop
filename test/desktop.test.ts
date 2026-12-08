@@ -43,6 +43,11 @@ describe('another character', () => {
     const argv = ['.', '--run', 'A', '--settings', 'a.json', '--gui', 'g', '--open-gui'];
     expect(switchArgs(argv, 'B', 'B/body.json')).toEqual(['.', '--gui', 'g', '--run', 'B', '--settings', 'B/body.json', '--open-gui']);
     expect(switchArgs(argv, 'B', null)).toEqual(['.', '--settings', 'a.json', '--gui', 'g', '--run', 'B', '--open-gui']);
+    // remembering the one before, to go back if this one cannot start; going back forgets it
+    const next = switchArgs(argv, 'B', 'B/body.json', { run: 'A', settings: 'a.json' });
+    expect(next).toEqual(['.', '--gui', 'g', '--run', 'B', '--settings', 'B/body.json', '--back', 'A', '--back-settings', 'a.json', '--open-gui']);
+    expect(parseOptions([...next, '--no-body'], 'C:/x').back).toEqual({ run: resolve('C:/x', 'A'), settings: resolve('C:/x', 'a.json') });
+    expect(switchArgs(next, 'A', 'a.json')).toEqual(['.', '--gui', 'g', '--run', 'A', '--settings', 'a.json', '--open-gui']);
   });
   it('makes a new one from a language and persona, or a copy of another', () => {
     expect(newArgs({ name: 'aoi', lang: 'ja', persona: 'nimbi-persona-nimbi' }, 'T')).toEqual(['new', 'aoi', '--lang', 'ja', '--persona', 'nimbi-persona-nimbi', '--template', 'T']);

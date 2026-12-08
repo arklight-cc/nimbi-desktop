@@ -13,6 +13,9 @@ const en = {
   logFolder: 'Open the log folder',
   quit: 'Quit',
   coreStopped: (code: string, dir: string) => `The core stopped (${code}). The log is in ${dir}.`,
+  cannotStart: 'This character could not start.',
+  goBack: 'Go back to the one before',
+  quit2: 'Quit',
 };
 export type DesktopWords = typeof en;
 const ja: DesktopWords = {
@@ -29,6 +32,9 @@ const ja: DesktopWords = {
   logFolder: 'ログのフォルダを開く',
   quit: '終了',
   coreStopped: (code, dir) => `nimbi の本体が止まりました（${code}）。ログは ${dir} にあります。`,
+  cannotStart: 'このキャラクターは起動できませんでした。',
+  goBack: '前のキャラクターに戻る',
+  quit2: '終了',
 };
 
 export function desktopWords(locale: string): DesktopWords {

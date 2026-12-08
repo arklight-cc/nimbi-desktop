@@ -296,11 +296,27 @@ async function main() {
       ...(opts.settings ? { env: { NIMBI_BODY_SETTINGS: opts.settings } } : {}),
     });
     core.onExit = (code) => {
+      const why = core?.errLines ?? [];
       core = null;
-      if (!quitting) {
-        dialog.showErrorBox('nimbi', words().coreStopped(String(code), join(app.getPath('userData'), 'logs')));
-        app.quit();
+      if (quitting) return;
+      const stopped = words().coreStopped(String(code), join(app.getPath('userData'), 'logs'));
+      const detail = [...why.slice(-3), '', stopped].join('\n').trim();
+      if (!opts.back) {
+        dialog.showErrorBox('nimbi', detail);
+        return app.quit();
       }
+      // just switched to a character that cannot start (its .env not filled in, ...): back to the one before
+      const back = opts.back;
+      const pick = dialog.showMessageBoxSync({ type: 'error', title: 'nimbi', message: words().cannotStart, detail, buttons: [words().goBack, words().quit2], defaultId: 0, cancelId: 1 });
+      void (async () => {
+        if (pick === 0) {
+          const before = (await characters().catch(() => [])).find((c) => samePath(c.path, back.run));
+          if (before) await kernelCli(['use', before.name]);
+          app.relaunch({ args: switchArgs(process.argv.slice(1), back.run, back.settings || null) });
+        }
+        quitting = true;
+        app.quit();
+      })();
     };
     core.start();
     bodyToken = tokens.body.token;
@@ -499,7 +515,7 @@ ipcMain.handle('nimbi-gui:switch', async (e, name: unknown) => {
   const r = await kernelCli(['use', name]);
   if (r.code !== 0) return r.err.trim() || `use failed (${r.code})`;
   const body = join(c.path, 'body.json');
-  app.relaunch({ args: switchArgs(process.argv.slice(1), c.path, existsSync(body) ? body : null) });
+  app.relaunch({ args: switchArgs(process.argv.slice(1), c.path, existsSync(body) ? body : null, { run: opts.run, settings: opts.settings }) });
   app.quit();
   return '';
 });

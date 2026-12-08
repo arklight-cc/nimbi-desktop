@@ -56,6 +56,8 @@ export function listening(url: string, timeoutMs = 800): Promise<boolean> {
 
 export class CoreProcess {
   private child: ChildProcess | null = null;
+  /** The last lines it wrote to stderr (why it stopped, when it did). */
+  errLines: string[] = [];
   onExit: ((code: number | null) => void) | null = null;
 
   constructor(
@@ -76,6 +78,10 @@ export class CoreProcess {
     });
     child.stdout!.pipe(log, { end: false });
     child.stderr!.pipe(log, { end: false });
+    // its last words, to say why when it stops at start
+    child.stderr!.on('data', (b: Buffer) => {
+      this.errLines = [...this.errLines, ...String(b).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)].slice(-5);
+    });
     child.on('exit', (code) => {
       log.end(`---- stopped (${code}) ----\n`);
       this.child = null;
