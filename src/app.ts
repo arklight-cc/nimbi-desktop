@@ -405,7 +405,8 @@ async function changeNow(run: string, settings: string): Promise<string> {
     loads++;
     bodyPage = `nimbi-body://page/index.html?n=${loads}#token=${encodeURIComponent(t.body)}`;
     if (bodyWin && !bodyWin.isDestroyed()) void bodyWin.loadURL(bodyPage);
-    if (guiWin && !guiWin.isDestroyed()) void guiWin.loadURL(guiUrl());
+    // the GUI stays open as it is: only its connection and her body in it move to the new core
+    if (guiWin && !guiWin.isDestroyed()) guiWin.webContents.send('nimbi-gui:moved', { url, token: t.desktop, bodyPage });
     updateTray();
     return '';
   } finally {

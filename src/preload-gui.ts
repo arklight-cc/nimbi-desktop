@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld('nimbiDesktop', {
   language: String(ipcRenderer.sendSync('nimbi-gui:language') ?? ''),
   // her body page (with its token): the GUI draws her inside it while she is in ('' with no body)
   bodyPage: String(ipcRenderer.sendSync('nimbi-gui:body') ?? ''),
+  // another core took the place of the running one (a switch, or started again to take edits)
+  onMoved: (cb: (to: { url: string; token: string; bodyPage: string }) => void) =>
+    ipcRenderer.on('nimbi-gui:moved', (_e, to: { url: string; token: string; bodyPage: string }) => cb(to)),
   dock: () => ipcRenderer.send('nimbi-gui:dock'),
   undock: () => ipcRenderer.send('nimbi-gui:undock'),
   onDocked: (cb: (inside: boolean) => void) => {
