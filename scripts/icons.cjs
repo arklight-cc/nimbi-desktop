@@ -1,5 +1,6 @@
-// Draws the app icon's PNGs and icon.ico from assets/icon.svg (and icon-small.svg for 16 to 32 px) with Electron's
-// own renderer, so nothing more is installed. Run: npx --no-install electron scripts/icons.cjs
+// Draws the app icon's PNGs and icon.ico from assets/icon.svg (and icon-small.svg for 16 to 32 px), and tray.ico
+// (the whole design at every size: the owner's choice for the tray), with Electron's own renderer, so nothing more is
+// installed. Run: npx --no-install electron scripts/icons.cjs
 const { app, BrowserWindow } = require('electron');
 const { writeFileSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
@@ -59,6 +60,9 @@ app.whenReady().then(async () => {
     writeFileSync(join(assets, `icon-${size}.png`), png);
   }
   writeFileSync(join(assets, 'icon.ico'), ico(ICO.map((size) => ({ size, png: drawn.get(size) }))));
+  const tray = [];
+  for (const size of [16, 20, 24, 32, 40, 48, 64]) tray.push({ size, png: await draw('icon.svg', size) });
+  writeFileSync(join(assets, 'tray.ico'), ico(tray));
   console.log(`drew ${drawn.size} PNGs and icon.ico into assets/`);
   win?.destroy();
   app.quit();

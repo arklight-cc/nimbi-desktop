@@ -77,6 +77,8 @@ let iconImage: Electron.NativeImage | null = null;
 /** nimbi's own icon (assets/icon.ico, drawn from icon.svg): the windows' and the tray's until a character has one. */
 const APP_ICON = join(__dirname, '..', 'assets', 'icon.ico');
 const appIcon = () => nativeImage.createFromPath(APP_ICON);
+/** The tray always shows nimbi's icon, the whole design (2026-12-09, the owner), not the character's. */
+const TRAY_ICON = join(__dirname, '..', 'assets', 'tray.ico');
 /** The core's window and the token the GUI uses (the desktop's own; the body's when attached). */
 let guiAccess: { url: string; token: string } | null = null;
 /** While she sits inside the GUI (drawn by the GUI page; her window hidden): where she was on the desktop. */
@@ -288,7 +290,7 @@ function updateTray() {
 
 async function main() {
   await app.whenReady();
-  tray = new Tray(APP_ICON);
+  tray = new Tray(TRAY_ICON);
   tray.setToolTip('nimbi');
   let bodyToken = '';
   let desktopToken = '';
@@ -769,11 +771,10 @@ ipcMain.on('nimbi-gui:close', (e) => {
   if (fromGui(e)) guiWin?.close();
 });
 
-/** Asks the core where the character's icon is and shows it in the tray and the windows; nimbi's own when it has none. */
+/** Asks the core where the character's icon is and shows it on the windows; nimbi's own when it has none. */
 async function useCharacterIcon(url: string, token: string) {
   const own = () => {
     iconImage = null;
-    tray?.setImage(APP_ICON);
     bodyWin?.setIcon(appIcon());
     guiWin?.setIcon(appIcon());
   };
@@ -784,7 +785,6 @@ async function useCharacterIcon(url: string, token: string) {
       own();
       return debug(`icon: ${file ? 'not an image' : 'none'}`);
     }
-    tray?.setImage(img.resize({ width: 16, height: 16, quality: 'best' }));
     bodyWin?.setIcon(img);
     guiWin?.setIcon(img);
     iconImage = img;
