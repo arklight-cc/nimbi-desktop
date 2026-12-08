@@ -414,12 +414,37 @@ async function changeNow(run: string, settings: string): Promise<string> {
     bodyPage = `nimbi-body://page/index.html?n=${loads}#token=${encodeURIComponent(t.body)}`;
     // the GUI stays open as it is: only its connection and her body in it move to the new core (it raises her there)
     if (guiWin && !guiWin.isDestroyed()) guiWin.webContents.send('nimbi-gui:moved', { url, token: t.desktop, bodyPage });
-    if (bodyWin && !bodyWin.isDestroyed()) void bodyWin.loadURL(bodyPage).catch(() => {});
+    if (bodyWin && !bodyWin.isDestroyed()) void swapBody(bodyWin, bodyPage);
     updateTray();
     return '';
   } finally {
     changing = false;
   }
+}
+
+/**
+ * Her body on the desktop changes to the new character's slowly: fades out, the new page loads (and its model has a
+ * moment), fades in. Hidden (inside the GUI, or put away) it is only loaded.
+ */
+async function swapBody(win: BrowserWindow, page: string) {
+  const fade = (from: number, to: number, ms: number) =>
+    new Promise<void>((done) => {
+      const t0 = Date.now();
+      const step = () => {
+        if (win.isDestroyed()) return done();
+        const t = Math.min(1, (Date.now() - t0) / ms);
+        win.setOpacity(from + (to - from) * t);
+        if (t >= 1) return done();
+        setTimeout(step, 16);
+      };
+      step();
+    });
+  const seen = win.isVisible();
+  if (seen) await fade(1, 0, 400);
+  await win.loadURL(page).catch(() => {});
+  if (!seen || win.isDestroyed()) return;
+  await wait(1000); // her model loads
+  await fade(0, 1, 900);
 }
 
 /** The GUI page with the core's window and its token (after #: never sent anywhere). */
