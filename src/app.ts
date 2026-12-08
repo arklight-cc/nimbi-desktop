@@ -81,6 +81,8 @@ let guiAccess: { url: string; token: string } | null = null;
 let docked: { outside: Rect; onTop: boolean } | null = null;
 /** Her body page with its token, for the GUI to draw her inside it. */
 let bodyPage = '';
+/** Bumped on each core change: a page address that differs in more than its # loads the page anew (else only the # changes and the page keeps its old token). */
+let loads = 0;
 /** While she sinks out of one place and rises into the other. */
 let moving = false;
 /** The body settings the page is served (the running character's). */
@@ -400,7 +402,8 @@ async function changeNow(run: string, settings: string): Promise<string> {
       return 'it did not answer';
     }
     void useCharacterIcon(url, t.body);
-    bodyPage = `nimbi-body://page/index.html#token=${encodeURIComponent(t.body)}`;
+    loads++;
+    bodyPage = `nimbi-body://page/index.html?n=${loads}#token=${encodeURIComponent(t.body)}`;
     if (bodyWin && !bodyWin.isDestroyed()) void bodyWin.loadURL(bodyPage);
     if (guiWin && !guiWin.isDestroyed()) void guiWin.loadURL(guiUrl());
     updateTray();
@@ -412,7 +415,7 @@ async function changeNow(run: string, settings: string): Promise<string> {
 
 /** The GUI page with the core's window and its token (after #: never sent anywhere). */
 function guiUrl(): string {
-  return `nimbi-gui://page/index.html#url=${encodeURIComponent(guiAccess!.url)}&token=${encodeURIComponent(guiAccess!.token)}`;
+  return `nimbi-gui://page/index.html?n=${loads}#url=${encodeURIComponent(guiAccess!.url)}&token=${encodeURIComponent(guiAccess!.token)}`;
 }
 
 /** The GUI page's files (nothing outside its folder), and the character's icon. */
