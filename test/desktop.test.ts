@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { listening, makeTokens } from '../src/core.ts';
+import { listening, makeTokens, startProgress } from '../src/core.ts';
 import { newArgs, OptionError, parseOptions } from '../src/options.ts';
 import { desktopWords } from '../src/words.ts';
 
@@ -128,5 +128,20 @@ describe('the app icon', () => {
       expect(ico.subarray(at + 1, at + 4).toString()).toBe('PNG');
     }
     expect(sizes).toEqual([16, 20, 24, 32, 48, 64, 128, 256]);
+  });
+});
+
+describe('how far the core has started', () => {
+  it('counts the modules started or failed of the number the kernel said', () => {
+    let p = { done: 0, total: 0 };
+    p = startProgress('00:01:34 info  kernel: llm started', p); // before the number: nothing
+    expect(p).toEqual({ done: 0, total: 0 });
+    p = startProgress('00:01:34 info  kernel: starting 3 modules', p);
+    p = startProgress('00:01:34 info  kernel: llm started', p);
+    p = startProgress('00:01:35 info  llm: dialogue model: cloud', p);
+    p = startProgress('00:01:36 error kernel: discord failed to start; it is off and the rest runs: x', p);
+    expect(p).toEqual({ done: 2, total: 3 });
+    const same = startProgress('00:01:37 info  window: hello', p);
+    expect(same).toBe(p);
   });
 });

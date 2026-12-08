@@ -12,8 +12,11 @@ contextBridge.exposeInMainWorld('nimbiDesktop', {
   // another core took the place of the running one (a switch, or started again to take edits)
   onMoved: (cb: (to: { url: string; token: string; bodyPage: string }) => void) =>
     ipcRenderer.on('nimbi-gui:moved', (_e, to: { url: string; token: string; bodyPage: string }) => cb(to)),
-  // she goes away (sinks) before the core is changed; onMoved brings the new one
-  onAway: (cb: () => void) => ipcRenderer.on('nimbi-gui:away', () => cb()),
+  // how far the core's start is (modules started of all), for the loading screen: now, and as it goes
+  onProgress: (cb: (p: { done: number; total: number }) => void) => {
+    ipcRenderer.on('nimbi-gui:progress', (_e, p: { done: number; total: number }) => cb(p));
+    void ipcRenderer.invoke('nimbi-gui:progress?').then((p: { done: number; total: number } | null) => p && cb(p));
+  },
   dock: () => ipcRenderer.send('nimbi-gui:dock'),
   undock: () => ipcRenderer.send('nimbi-gui:undock'),
   onDocked: (cb: (inside: boolean) => void) => {

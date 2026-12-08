@@ -54,11 +54,25 @@ export function listening(url: string, timeoutMs = 800): Promise<boolean> {
   });
 }
 
+/** How far a core's start is: modules started (or failed) of all. total is 0 until the kernel has said. */
+export type StartProgress = { done: number; total: number };
+
+/** Reads one line of the core's output into its start progress; the same object when the line says nothing of it. */
+export function startProgress(line: string, p: StartProgress): StartProgress {
+  const n = /kernel: starting (\d+) modules/.exec(line);
+  if (n) return { done: 0, total: Number(n[1]) };
+  if (p.total && /kernel: \S+ (?:started|failed to start)/.test(line)) return { done: Math.min(p.done + 1, p.total), total: p.total };
+  return p;
+}
+
 export class CoreProcess {
   private child: ChildProcess | null = null;
   /** The last lines it wrote to stderr (why it stopped, when it did). */
   errLines: string[] = [];
   onExit: ((code: number | null) => void) | null = null;
+  /** How far its start is, each time a module has started. */
+  onProgress: ((p: StartProgress) => void) | null = null;
+  progress: StartProgress = { done: 0, total: 0 };
 
   constructor(
     private readonly o: { kernel: string; runDir: string; logFile: string; tokens: LaunchToken[]; node?: string; env?: Record<string, string> },
@@ -77,6 +91,17 @@ export class CoreProcess {
       windowsHide: true,
     });
     child.stdout!.pipe(log, { end: false });
+    let rest = '';
+    child.stdout!.on('data', (b: Buffer) => {
+      const lines = (rest + String(b)).split(/\r?\n/);
+      rest = lines.pop() ?? '';
+      for (const l of lines) {
+        const p = startProgress(l, this.progress);
+        if (p === this.progress) continue;
+        this.progress = p;
+        this.onProgress?.(p);
+      }
+    });
     child.stderr!.pipe(log, { end: false });
     // its last words, to say why when it stops at start
     child.stderr!.on('data', (b: Buffer) => {
