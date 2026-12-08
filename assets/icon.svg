@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <!-- nimbi's app icon (the owner's design, 2026-12-09) -->
+  <defs>
+    <clipPath id="box"><rect width="512" height="512" rx="108"/></clipPath>
+    <pattern id="stripes" width="68" height="68" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <rect width="34" height="68" fill="#242D3D"/>
+      <rect x="34" width="34" height="68" fill="#313C50"/>
+    </pattern>
+    <linearGradient id="shade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#0A0E16" stop-opacity="0.14"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#0A0E16" flood-opacity="0.22"/>
+    </filter>
+    <mask id="bracket-cutout">
+      <rect width="512" height="512" fill="white"/>
+      <path d="M352 356C352 328 375 306 404 306H424C453 306 476 328 476 356C476 384 453 406 424 406H393L365 423C361 425.5 356 422 357 417.5L362 394C355.5 383.5 352 370.5 352 356Z" fill="black" stroke="black" stroke-width="18" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <g clip-path="url(#box)">
+    <rect width="512" height="512" fill="url(#stripes)"/>
+    <rect width="512" height="512" fill="url(#shade)"/>
+  </g>
+  <g filter="url(#shadow)">
+    <path d="M76 212C76 230 69 237 51 237C69 237 76 244 76 262C76 244 83 237 101 237C83 237 76 230 76 212Z" fill="#F2F4F8" stroke="#F2F4F8" stroke-width="6" stroke-linejoin="round"/>
+    <rect x="394" y="64" width="17" height="44" rx="8.5" transform="rotate(14 402.5 86)" fill="#F2F4F8"/>
+    <rect x="418" y="92" width="36" height="17" rx="8.5" transform="rotate(-40 436 100.5)" fill="#F2F4F8"/>
+    <path d="M106 134C106 119.641 117.641 108 132 108H214C222.837 108 230 115.163 230 124V138C230 146.837 222.837 154 214 154H152V204C152 212.837 144.837 220 136 220H122C113.163 220 106 212.837 106 204V134Z" fill="#F2F4F8"/>
+    <path d="M406 134C406 119.641 394.359 108 380 108H298C289.163 108 282 115.163 282 124V138C282 146.837 289.163 154 298 154H360V204C360 212.837 367.163 220 376 220H390C398.837 220 406 212.837 406 204V134Z" fill="#F2F4F8"/>
+    <path d="M106 346C106 360.359 117.641 372 132 372H214C222.837 372 230 364.837 230 356V342C230 333.163 222.837 326 214 326H152V276C152 267.163 144.837 260 136 260H122C113.163 260 106 267.163 106 276V346Z" fill="#F2F4F8"/>
+    <path mask="url(#bracket-cutout)" d="M406 346C406 360.359 394.359 372 380 372H298C289.163 372 282 364.837 282 356V342C282 333.163 289.163 326 298 326H360V276C360 267.163 367.163 260 376 260H390C398.837 260 406 267.163 406 276V346Z" fill="#F2F4F8"/>
+    <rect x="166" y="172" width="180" height="136" rx="34" fill="#F2F4F8"/>
+    <rect x="210" y="208" width="28" height="64" rx="14" fill="#2A3446"/>
+    <rect x="274" y="208" width="28" height="64" rx="14" fill="#2A3446"/>
+    <path d="M354 356C354 329.5 376.5 308 404 308H424C451.5 308 474 329.5 474 356C474 382.5 451.5 404 424 404H393L365.5 420.5C362 422.6 357.5 419.5 358.5 415.5L363.5 393C357.5 382.5 354 369.8 354 356Z" fill="#F2F4F8"/>
+    <circle cx="387" cy="356" r="8" fill="#2D374A"/>
+    <circle cx="414" cy="356" r="8" fill="#2D374A"/>
+    <circle cx="441" cy="356" r="8" fill="#2D374A"/>
+  </g>
+</svg>

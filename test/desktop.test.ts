@@ -1,9 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
-import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { listening, makeTokens } from '../src/core.ts';
-import { trayIcon } from '../src/icon.ts';
 import { newArgs, OptionError, parseOptions } from '../src/options.ts';
 import { desktopWords } from '../src/words.ts';
 
@@ -74,19 +73,6 @@ describe('the core', () => {
   });
 });
 
-describe('the tray icon', () => {
-  it('is a PNG with a round mark: solid in the middle, clear in the corner', () => {
-    const png = trayIcon(16);
-    expect(png.subarray(1, 4).toString()).toBe('PNG');
-    const idat = png.indexOf('IDAT');
-    const len = png.readUInt32BE(idat - 4);
-    const raw = inflateSync(png.subarray(idat + 4, idat + 4 + len));
-    const alpha = (x: number, y: number) => raw[y * (1 + 16 * 4) + 1 + x * 4 + 3];
-    expect(alpha(8, 8)).toBe(255);
-    expect(alpha(0, 0)).toBe(0);
-  });
-});
-
 import { between, onScreen, rescale } from '../src/place.ts';
 
 describe('her window on a screen', () => {
@@ -126,5 +112,21 @@ describe('moving her in and out of the GUI', () => {
     // sinking starts slowly, rising ends slowly
     expect(between(a, b, 0.5, 'in').y).toBeLessThan(200);
     expect(between(a, b, 0.5, 'out').y).toBeGreaterThan(200);
+  });
+});
+
+describe('the app icon', () => {
+  it('icon.ico holds PNG images from 16 to 256 px', () => {
+    const ico = readFileSync(join('assets', 'icon.ico'));
+    expect(ico.readUInt16LE(2)).toBe(1);
+    const n = ico.readUInt16LE(4);
+    const sizes: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const o = 6 + i * 16;
+      sizes.push(ico[o] || 256);
+      const at = ico.readUInt32LE(o + 12);
+      expect(ico.subarray(at + 1, at + 4).toString()).toBe('PNG');
+    }
+    expect(sizes).toEqual([16, 20, 24, 32, 48, 64, 128, 256]);
   });
 });

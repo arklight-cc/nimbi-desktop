@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <!-- nimbi's app icon for 16 to 32 px: the face alone, large (the marks and the bubble would not show) -->
+  <defs>
+    <clipPath id="box"><rect width="512" height="512" rx="108"/></clipPath>
+    <pattern id="stripes" width="136" height="136" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <rect width="68" height="136" fill="#242D3D"/>
+      <rect x="34" width="68" height="136" fill="#313C50"/>
+    </pattern>
+    <linearGradient id="shade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#0A0E16" stop-opacity="0.14"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#0A0E16" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#box)">
+    <rect width="512" height="512" fill="url(#stripes)"/>
+    <rect width="512" height="512" fill="url(#shade)"/>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="72" y="112" width="368" height="288" rx="76" fill="#F2F4F8"/>
+    <rect x="166" y="176" width="64" height="160" rx="32" fill="#2A3446"/>
+    <rect x="282" y="176" width="64" height="160" rx="32" fill="#2A3446"/>
+  </g>
+</svg>

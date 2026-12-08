@@ -14,7 +14,6 @@ import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { askCore } from './ask.ts';
-import { trayIcon } from './icon.ts';
 import { applyEnv, parseEnv } from './envfile.ts';
 import { newArgs, OptionError, type DesktopOptions } from './options.ts';
 import { between, onScreen, rescale, type Rect } from './place.ts';
@@ -75,6 +74,9 @@ let kernelPath = '';
 let guiWin: BrowserWindow | null = null;
 /** The character's icon once known (for windows opened later). */
 let iconImage: Electron.NativeImage | null = null;
+/** nimbi's own icon (assets/icon.ico, drawn from icon.svg): the windows' and the tray's until a character has one. */
+const APP_ICON = join(__dirname, '..', 'assets', 'icon.ico');
+const appIcon = () => nativeImage.createFromPath(APP_ICON);
 /** The core's window and the token the GUI uses (the desktop's own; the body's when attached). */
 let guiAccess: { url: string; token: string } | null = null;
 /** While she sits inside the GUI (drawn by the GUI page; her window hidden): where she was on the desktop. */
@@ -177,6 +179,7 @@ function showBody(token: string) {
   const p = loadPlace();
   const win = new BrowserWindow({
     ...p,
+    icon: iconImage ?? appIcon(),
     transparent: true,
     frame: false,
     hasShadow: false,
@@ -285,7 +288,7 @@ function updateTray() {
 
 async function main() {
   await app.whenReady();
-  tray = new Tray(nativeImage.createFromBuffer(trayIcon(32)).resize({ width: 16, height: 16 }));
+  tray = new Tray(APP_ICON);
   tray.setToolTip('nimbi');
   let bodyToken = '';
   let desktopToken = '';
@@ -491,6 +494,7 @@ function openGui() {
     return guiWin.focus();
   }
   const win = new BrowserWindow({
+    icon: iconImage ?? appIcon(),
     width: 900,
     height: 600,
     minWidth: 640,
@@ -504,7 +508,6 @@ function openGui() {
     show: false,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, 'preload-gui.cjs') },
   });
-  if (iconImage) win.setIcon(iconImage);
   // closing the GUI with her inside puts her back on the desktop: she never vanishes
   win.on('close', () => undockNow());
   win.on('closed', () => {
@@ -766,19 +769,29 @@ ipcMain.on('nimbi-gui:close', (e) => {
   if (fromGui(e)) guiWin?.close();
 });
 
-/** Asks the core where the character's icon is and shows it in the tray. Keeps the drawn mark when there is none. */
+/** Asks the core where the character's icon is and shows it in the tray and the windows; nimbi's own when it has none. */
 async function useCharacterIcon(url: string, token: string) {
+  const own = () => {
+    iconImage = null;
+    tray?.setImage(APP_ICON);
+    bodyWin?.setIcon(appIcon());
+    guiWin?.setIcon(appIcon());
+  };
   try {
     const [file] = await askCore({ url, token, line: 'icon' });
     const img = file ? nativeImage.createFromPath(file) : null;
-    if (!img || img.isEmpty()) return debug(`icon: ${file ? 'not an image' : 'none'}`);
+    if (!img || img.isEmpty()) {
+      own();
+      return debug(`icon: ${file ? 'not an image' : 'none'}`);
+    }
     tray?.setImage(img.resize({ width: 16, height: 16, quality: 'best' }));
     bodyWin?.setIcon(img);
     guiWin?.setIcon(img);
     iconImage = img;
     debug('icon: from the persona');
   } catch (e) {
-    debug(`icon: kept the drawn mark (${e instanceof Error ? e.message : String(e)})`);
+    own();
+    debug(`icon: nimbi's own (${e instanceof Error ? e.message : String(e)})`);
   }
 }
 

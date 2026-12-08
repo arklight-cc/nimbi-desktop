@@ -19,6 +19,7 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "node scripts/build.mjs",
+    "icons": "electron scripts/icons.cjs",
     "start": "node scripts/build.mjs && electron .",
     "check:private": "node scripts/check-private.mjs"
   },
