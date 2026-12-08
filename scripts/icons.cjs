@@ -1,6 +1,6 @@
-// Draws the app icon's PNGs and icon.ico from assets/icon.svg (and icon-small.svg for 16 to 32 px), and tray.ico
-// (the whole design at every size: the owner's choice for the tray), with Electron's own renderer, so nothing more is
-// installed. Run: npx --no-install electron scripts/icons.cjs
+// Draws the app icon from assets/icon.svg with Electron's own renderer, so nothing more is installed: icon.ico, the
+// whole design at every size (the windows and the taskbar: the owner's choice), and tray.ico for the notification
+// area's 16 to 32 px, from icon-small.svg (the face alone), when the character has no icon of its own. Run: npx --no-install electron scripts/icons.cjs
 const { app, BrowserWindow } = require('electron');
 const { writeFileSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
@@ -59,10 +59,10 @@ app.whenReady().then(async () => {
     drawn.set(size, png);
     writeFileSync(join(assets, `icon-${size}.png`), png);
   }
-  writeFileSync(join(assets, 'icon.ico'), ico(ICO.map((size) => ({ size, png: drawn.get(size) }))));
-  const tray = [];
-  for (const size of [16, 20, 24, 32, 40, 48, 64]) tray.push({ size, png: await draw('icon.svg', size) });
-  writeFileSync(join(assets, 'tray.ico'), ico(tray));
+  const whole = [];
+  for (const size of ICO) whole.push({ size, png: SMALL.includes(size) ? await draw('icon.svg', size) : drawn.get(size) });
+  writeFileSync(join(assets, 'icon.ico'), ico(whole));
+  writeFileSync(join(assets, 'tray.ico'), ico(SMALL.map((size) => ({ size, png: drawn.get(size) }))));
   console.log(`drew ${drawn.size} PNGs and icon.ico into assets/`);
   win?.destroy();
   app.quit();

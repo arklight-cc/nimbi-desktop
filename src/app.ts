@@ -74,10 +74,10 @@ let kernelPath = '';
 let guiWin: BrowserWindow | null = null;
 /** The character's icon once known (for windows opened later). */
 let iconImage: Electron.NativeImage | null = null;
-/** nimbi's own icon (assets/icon.ico, drawn from icon.svg): the windows' and the tray's until a character has one. */
+/** nimbi's own icon, the whole design (assets/icon.ico): the windows' and so the taskbar's, always (2026-12-09, the owner). */
 const APP_ICON = join(__dirname, '..', 'assets', 'icon.ico');
 const appIcon = () => nativeImage.createFromPath(APP_ICON);
-/** The tray always shows nimbi's icon, the whole design (2026-12-09, the owner), not the character's. */
+/** The notification area's: the character's icon, or nimbi's small one (the face alone) when it has none. */
 const TRAY_ICON = join(__dirname, '..', 'assets', 'tray.ico');
 /** The core's window and the token the GUI uses (the desktop's own; the body's when attached). */
 let guiAccess: { url: string; token: string } | null = null;
@@ -181,7 +181,7 @@ function showBody(token: string) {
   const p = loadPlace();
   const win = new BrowserWindow({
     ...p,
-    icon: iconImage ?? appIcon(),
+    icon: appIcon(),
     transparent: true,
     frame: false,
     hasShadow: false,
@@ -496,7 +496,7 @@ function openGui() {
     return guiWin.focus();
   }
   const win = new BrowserWindow({
-    icon: iconImage ?? appIcon(),
+    icon: appIcon(),
     width: 900,
     height: 600,
     minWidth: 640,
@@ -771,12 +771,11 @@ ipcMain.on('nimbi-gui:close', (e) => {
   if (fromGui(e)) guiWin?.close();
 });
 
-/** Asks the core where the character's icon is and shows it on the windows; nimbi's own when it has none. */
+/** Asks the core where the character's icon is and shows it in the notification area; nimbi's own when it has none. */
 async function useCharacterIcon(url: string, token: string) {
   const own = () => {
     iconImage = null;
-    bodyWin?.setIcon(appIcon());
-    guiWin?.setIcon(appIcon());
+    tray?.setImage(TRAY_ICON);
   };
   try {
     const [file] = await askCore({ url, token, line: 'icon' });
@@ -785,8 +784,7 @@ async function useCharacterIcon(url: string, token: string) {
       own();
       return debug(`icon: ${file ? 'not an image' : 'none'}`);
     }
-    bodyWin?.setIcon(img);
-    guiWin?.setIcon(img);
+    tray?.setImage(img.resize({ width: 16, height: 16, quality: 'best' }));
     iconImage = img;
     debug('icon: from the persona');
   } catch (e) {
