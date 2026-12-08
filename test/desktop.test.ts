@@ -4,7 +4,8 @@ import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { listening, makeTokens } from '../src/core.ts';
 import { trayIcon } from '../src/icon.ts';
-import { OptionError, parseOptions } from '../src/options.ts';
+import { OptionError, parseOptions, switchArgs } from '../src/options.ts';
+import { desktopWords } from '../src/words.ts';
 
 // an absolute folder on any system (join('C:', 'run') is not absolute on Linux)
 const cwd = resolve('run');
@@ -34,6 +35,18 @@ describe('the command line', () => {
     expect(() => parseOptions([], cwd)).toThrow(/which body/);
     expect(() => parseOptions(['--body'], cwd)).toThrow(OptionError);
     expect(() => parseOptions(['--bogus', '--body', 'p'], cwd)).toThrow(/unknown option/);
+  });
+});
+
+describe('another character', () => {
+  it('starts again with its folder, its body settings when it has them, and the GUI open', () => {
+    const argv = ['.', '--run', 'A', '--settings', 'a.json', '--gui', 'g', '--open-gui'];
+    expect(switchArgs(argv, 'B', 'B/body.json')).toEqual(['.', '--gui', 'g', '--run', 'B', '--settings', 'B/body.json', '--open-gui']);
+    expect(switchArgs(argv, 'B', null)).toEqual(['.', '--settings', 'a.json', '--gui', 'g', '--run', 'B', '--open-gui']);
+  });
+  it('the tray speaks Japanese on a Japanese system', () => {
+    expect(desktopWords('ja').quit).toBe('終了');
+    expect(desktopWords('en-US').quit).toBe('Quit');
   });
 });
 

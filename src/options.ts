@@ -90,3 +90,24 @@ export function parseOptions(argv: readonly string[], cwd: string): DesktopOptio
   if (o.attach && !o.body) throw new OptionError('--attach shows her body only; --no-body leaves nothing to do');
   return o;
 }
+
+/**
+ * The words to start the desktop again with another character (docs/DESIGN.md §4.3): its folder as --run, its own
+ * body.json as --settings when it has one (else the one given), and the GUI open. The rest stays as it was.
+ */
+export function switchArgs(argv: readonly string[], folder: string, bodySettings: string | null): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const w = argv[i]!;
+    if (w === '--run' || (w === '--settings' && bodySettings)) {
+      i++;
+      continue;
+    }
+    if (w === '--open-gui') continue;
+    out.push(w);
+  }
+  out.push('--run', folder);
+  if (bodySettings) out.push('--settings', bodySettings);
+  out.push('--open-gui');
+  return out;
+}

@@ -7,6 +7,7 @@
  *
  * The desktop knows no model format: the body page carries its own engine (VRM, 2D avatars, ...).
  */
+import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,8 +15,9 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, 
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { askCore } from './ask.ts';
 import { trayIcon } from './icon.ts';
-import { OptionError, type DesktopOptions } from './options.ts';
+import { OptionError, switchArgs, type DesktopOptions } from './options.ts';
 import { between, onScreen, rescale, type Rect } from './place.ts';
+import { desktopWords } from './words.ts';
 
 /** What an edition decides: its command line, and what has to be there before her body is shown. */
 export interface Edition {
@@ -67,6 +69,8 @@ let core: CoreProcess | null = null;
 let bodyWin: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
+/** The kernel's bin/nimbi.mjs, for the character list (none when only attached to a core). */
+let kernelPath = '';
 let guiWin: BrowserWindow | null = null;
 /** The character's icon once known (for windows opened later). */
 let iconImage: Electron.NativeImage | null = null;
@@ -103,11 +107,13 @@ function loadPlace(): Place {
  * In front of the taskbar, not under it (2026-11-29, the owner).
  */
 const SIZES = [
-  { label: 'Small', share: 0.8 },
-  { label: 'Medium', share: 1.1 },
-  { label: 'Large', share: 1.5 },
+  { label: 'small', share: 0.8 },
+  { label: 'medium', share: 1.1 },
+  { label: 'large', share: 1.5 },
 ] as const;
 const WAIST = 0.53;
+/** The desktop's words, by the system's language (known once the app is ready). */
+const words = () => desktopWords(app.getLocale());
 /** At the bottom right: her cardigan's bottom on the screen's bottom edge (the taskbar's too). */
 function placeFor(share: number, right?: number) {
   const area = screen.getPrimaryDisplay().bounds;
@@ -185,8 +191,8 @@ function showBody(token: string) {
     if (!opts.gui || !guiAccess) return;
     const open = !!guiWin && !guiWin.isDestroyed();
     Menu.buildFromTemplate([
-      { label: 'Open nimbi', click: openGui },
-      ...(open ? [docked ? { label: 'Put her outside', click: () => void putOut() } : { label: 'Bring her into nimbi', click: () => void bringIn() }] : []),
+      { label: words().openNimbi, click: openGui },
+      ...(open ? [docked ? { label: words().putOut, click: () => void putOut() } : { label: words().bringIn, click: () => void bringIn() }] : []),
     ]).popup({ window: win });
   });
   win.on('moved', savePlace);
@@ -246,9 +252,9 @@ function updateTray() {
       ...(bodyWin
         ? [
             // inside the GUI she is shown there: showing her puts her out
-            { label: shown || docked ? 'Hide her' : 'Show her', click: () => (docked ? void putOut() : shown ? bodyWin!.hide() : bodyWin!.show(), updateTray()) },
+            { label: shown || docked ? words().hide : words().show, click: () => (docked ? void putOut() : shown ? bodyWin!.hide() : bodyWin!.show(), updateTray()) },
             {
-              label: 'Always on top',
+              label: words().onTop,
               type: 'checkbox' as const,
               checked: bodyWin.isAlwaysOnTop(),
               click: (item: Electron.MenuItem) => {
@@ -256,13 +262,13 @@ function updateTray() {
                 savePlace();
               },
             },
-            { label: 'Size', submenu: SIZES.map((s) => ({ label: s.label, click: () => resizeBody(s.share) })) },
+            { label: words().size, submenu: SIZES.map((s) => ({ label: words()[s.label], click: () => resizeBody(s.share) })) },
             { type: 'separator' as const },
           ]
         : []),
-      ...(opts.gui && guiAccess ? [{ label: 'Open nimbi', click: openGui }, { type: 'separator' as const }] : []),
-      ...(core ? [{ label: 'Open the log folder', click: () => void shell.openPath(join(app.getPath('userData'), 'logs')) }] : []),
-      { label: 'Quit', click: () => app.quit() },
+      ...(opts.gui && guiAccess ? [{ label: words().openNimbi, click: openGui }, { type: 'separator' as const }] : []),
+      ...(core ? [{ label: words().logFolder, click: () => void shell.openPath(join(app.getPath('userData'), 'logs')) }] : []),
+      { label: words().quit, click: () => app.quit() },
     ]),
   );
 }
@@ -284,14 +290,15 @@ async function main() {
     const url = settingsWindowUrl(opts.settings);
     if (await listening(url)) throw new Error(`a core is already running at ${url}; stop it, or show her body for it with --attach ${url.replace(/^wss?:\/\//, '')} --token-from <.env> <variable>`);
     const tokens = makeTokens();
-    core = new CoreProcess({ kernel: findKernel(opts.kernel, opts.run, __dirname), runDir: opts.run, logFile: join(app.getPath('userData'), 'logs', 'core.log'), tokens: [tokens.desktop, tokens.body],
+    kernelPath = findKernel(opts.kernel, opts.run, __dirname);
+    core = new CoreProcess({ kernel: kernelPath, runDir: opts.run, logFile: join(app.getPath('userData'), 'logs', 'core.log'), tokens: [tokens.desktop, tokens.body],
       // the core's body module works out her pose from the same settings the page is shown with
       ...(opts.settings ? { env: { NIMBI_BODY_SETTINGS: opts.settings } } : {}),
     });
     core.onExit = (code) => {
       core = null;
       if (!quitting) {
-        dialog.showErrorBox('nimbi', `The core stopped (${code}). The log is in ${join(app.getPath('userData'), 'logs')}.`);
+        dialog.showErrorBox('nimbi', words().coreStopped(String(code), join(app.getPath('userData'), 'logs')));
         app.quit();
       }
     };
@@ -460,6 +467,39 @@ ipcMain.on('nimbi-gui:language', (e) => {
 // her body page (with its token) for the GUI to draw her in; '' with no body
 ipcMain.on('nimbi-gui:body', (e) => {
   e.returnValue = fromGui(e) ? bodyPage : '';
+});
+// the characters in the nimbi home (docs/DESIGN.md §4.3), asked of the kernel's command line; the one running marked
+type Character = { name: string; path: string; last: boolean; exists: boolean; current: boolean };
+const samePath = (a: string, b: string) => (process.platform === 'win32' ? normalize(a).toLowerCase() === normalize(b).toLowerCase() : normalize(a) === normalize(b));
+function kernelCli(args: string[]): Promise<{ code: number; out: string; err: string }> {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return new Promise((done) => {
+    execFile('node', [kernelPath, ...args], { env, windowsHide: true, timeout: 30_000 }, (e, out, err) =>
+      done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: String(out), err: String(err) }),
+    );
+  });
+}
+async function characters(): Promise<Character[]> {
+  if (!kernelPath) return [];
+  const r = await kernelCli(['list', '--json']);
+  if (r.code !== 0) throw new Error(r.err.trim() || `list failed (${r.code})`);
+  const all = JSON.parse(r.out.trim().split('\n').map((l) => l.trim()).filter(Boolean).at(-1) || '[]') as Omit<Character, 'current'>[];
+  return all.map((c) => ({ ...c, current: samePath(c.path, opts.run) }));
+}
+ipcMain.handle('nimbi-gui:characters', async (e) => (fromGui(e) ? characters() : []));
+// another character: marked as the one used last, then the desktop starts again with its folder (and its body.json)
+ipcMain.handle('nimbi-gui:switch', async (e, name: unknown) => {
+  if (!fromGui(e) || typeof name !== 'string') return 'not allowed';
+  const c = (await characters()).find((x) => x.name === name);
+  if (!c || !c.exists) return `no character "${name}"`;
+  if (c.current) return '';
+  const r = await kernelCli(['use', name]);
+  if (r.code !== 0) return r.err.trim() || `use failed (${r.code})`;
+  const body = join(c.path, 'body.json');
+  app.relaunch({ args: switchArgs(process.argv.slice(1), c.path, existsSync(body) ? body : null) });
+  app.quit();
+  return '';
 });
 ipcMain.on('nimbi-gui:dock', (e) => {
   if (fromGui(e)) void bringIn();

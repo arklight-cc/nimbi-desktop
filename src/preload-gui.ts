@@ -19,4 +19,7 @@ contextBridge.exposeInMainWorld('nimbiDesktop', {
   minimize: () => ipcRenderer.send('nimbi-gui:minimize'),
   maximize: () => ipcRenderer.send('nimbi-gui:maximize'),
   close: () => ipcRenderer.send('nimbi-gui:close'),
+  // the characters in the nimbi home, and starting again with another one ('' when it goes ahead, else why not)
+  characters: () => ipcRenderer.invoke('nimbi-gui:characters'),
+  switchTo: (name: string) => ipcRenderer.invoke('nimbi-gui:switch', name),
 });
