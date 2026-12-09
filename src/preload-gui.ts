@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('nimbiDesktop', {
   // a character's persona.json and .env, read and written ('' when written, else why not)
   readPersona: (name: string) => ipcRenderer.invoke('nimbi-gui:persona-read', name),
   writePersona: (name: string, text: string) => ipcRenderer.invoke('nimbi-gui:persona-write', name, text),
+  readConfig: (name: string) => ipcRenderer.invoke('nimbi-gui:config-read', name),
+  writeConfig: (name: string, local: Record<string, unknown>) => ipcRenderer.invoke('nimbi-gui:config-write', name, local),
   readEnv: (name: string) => ipcRenderer.invoke('nimbi-gui:env-read', name),
   writeEnv: (name: string, entries: { key: string; value: string }[]) => ipcRenderer.invoke('nimbi-gui:env-write', name, entries),
 });

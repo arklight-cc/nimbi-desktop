@@ -728,6 +728,27 @@ ipcMain.handle('nimbi-gui:env-write', async (e, name: unknown, entries: unknown)
     return say(x);
   }
 });
+// the config editor: a character's config/default.toml and local.toml apart, by the kernel's command line (it reads
+// and writes TOML); the GUI shows them merged and saves what differs from default.toml as local.toml
+ipcMain.handle('nimbi-gui:config-read', async (e, name: unknown) => {
+  if (!fromGui(e) || typeof name !== 'string') return { error: 'not allowed' };
+  const c = await characterNamed(name);
+  if (typeof c === 'string') return { error: c };
+  const r = await kernelCli(['config', name]);
+  if (r.code !== 0) return { error: r.err.trim() || `config failed (${r.code})` };
+  try {
+    return lastJson(r.out, '{}');
+  } catch (x) {
+    return { error: say(x) };
+  }
+});
+ipcMain.handle('nimbi-gui:config-write', async (e, name: unknown, local: unknown) => {
+  if (!fromGui(e) || typeof name !== 'string' || !local || typeof local !== 'object' || Array.isArray(local)) return 'not allowed';
+  const c = await characterNamed(name);
+  if (typeof c === 'string') return c;
+  const r = await kernelCli(['config', name, '--set-local', JSON.stringify(local)]);
+  return r.code === 0 ? '' : r.err.trim().replace(/\s*\(nimbi help shows the usage\)$/, '') || `config failed (${r.code})`;
+});
 // making a character (docs/DESIGN.md §4.3): what it can be made in, then the kernel's nimbi new with the template
 // this desktop ships (its default config and a .env.example with names only); its keys go in by hand, in its folder
 ipcMain.handle('nimbi-gui:new-choices', async (e) => {
