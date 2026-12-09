@@ -787,8 +787,10 @@ ipcMain.handle('nimbi-gui:progress?', (e) => (fromGui(e) ? (core?.progress ?? nu
 ipcMain.on('nimbi-gui:docked?', (e) => {
   if (fromGui(e)) tellDocked();
 });
+// the GUI's own close button (its title bar, the loading screen) quits the app (the owner, 2026-12-09); the core
+// stops first (before-quit). Closing the window any other way still only closes the GUI
 ipcMain.on('nimbi-gui:close', (e) => {
-  if (fromGui(e)) guiWin?.close();
+  if (fromGui(e)) app.quit();
 });
 
 /** Asks the core where the character's icon is and shows it in the notification area; nimbi's own when it has none. */
