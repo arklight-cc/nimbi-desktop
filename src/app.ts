@@ -153,6 +153,18 @@ function resizeBody(share: number) {
   bodyWin.setBounds(placeFor(share, b.x + b.width));
   savePlace();
 }
+/** Her size as a share of the screen's height (inside the GUI: the size she has on the desktop). */
+function bodyShare(): number {
+  const r = docked?.outside ?? bodyWin?.getBounds();
+  const h = screen.getPrimaryDisplay().bounds.height;
+  return r && h > 0 ? r.height / h : SIZES[1]!.share;
+}
+/** Her size from the GUI's settings (0.5 to 2 of the screen's height); inside the GUI it is used when she goes out. */
+function setBodyShare(share: number) {
+  const s = Math.min(2, Math.max(0.5, share));
+  if (docked) docked.outside = placeFor(s, docked.outside.x + docked.outside.width);
+  else if (!moving) resizeBody(s);
+}
 /** The display she is on and its bounds when last placed: a change of its size rescales her. */
 let shownOn: { id: number; bounds: Rect } | null = null;
 function savePlace() {
@@ -789,6 +801,11 @@ ipcMain.on('nimbi-gui:docked?', (e) => {
 });
 // the GUI's own close button (its title bar, the loading screen) quits the app (the owner, 2026-12-09); the core
 // stops first (before-quit). Closing the window any other way still only closes the GUI
+// her size, from the GUI's settings (the tray's small / medium / large are the same sizes)
+ipcMain.handle('nimbi-gui:body-size?', (e) => (fromGui(e) ? { share: bodyShare(), sizes: SIZES.map((x) => x.share), medium: SIZES[1]!.share } : null));
+ipcMain.on('nimbi-gui:body-size', (e, share: unknown) => {
+  if (fromGui(e) && typeof share === 'number' && Number.isFinite(share)) setBodyShare(share);
+});
 ipcMain.on('nimbi-gui:close', (e) => {
   if (fromGui(e)) app.quit();
 });
