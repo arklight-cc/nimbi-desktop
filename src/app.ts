@@ -11,13 +11,14 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
 import { askCore } from './ask.ts';
 import { applyEnv, parseEnv } from './envfile.ts';
 import { newArgs, OptionError, type DesktopOptions } from './options.ts';
 import { between, onScreen, rescale, type Rect } from './place.ts';
 import { desktopWords } from './words.ts';
+import { showDialog } from './dialog.ts';
 
 /** What an edition decides: its command line, and what has to be there before her body is shown. */
 export interface Edition {
@@ -54,10 +55,16 @@ try {
   if (!(e instanceof OptionError)) throw e;
   console.error(`nimbi-desktop: ${e.message}`);
   debug(`options: ${e.message}`);
-  // started from a shortcut there is no terminal to read it in
-  dialog.showErrorBox('nimbi', e.message);
-  app.exit(2);
-  throw e;
+  // started from a shortcut there is no terminal to read it in: the kit's dialog once the app is ready, then out
+  const message = e.message;
+  void app
+    .whenReady()
+    .then(() => {
+      const w = desktopWords(app.getLocale());
+      return showDialog({ eyebrow: 'ERROR', title: w.cannotRun, detail: message, buttons: [{ label: w.close, kind: 'primary' }], defaultId: 0, cancelId: 0 });
+    })
+    .finally(() => app.exit(2));
+  return;
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -357,13 +364,16 @@ function onCoreExit(c: CoreProcess, code: number | null) {
 function cannotStart(detail: string) {
   const back = previous;
   if (!back || samePath(back.run, opts.run)) {
-    dialog.showErrorBox('nimbi', detail);
-    return app.quit();
+    void showDialog({ eyebrow: 'ERROR', title: words().stoppedTitle, detail, buttons: [{ label: words().quit2, kind: 'primary' }], defaultId: 0, cancelId: 0 }, appIcon()).then(() => app.quit());
+    return;
   }
   // a character just switched to that cannot start (its .env not filled in, ...): back to the one before
-  const pick = dialog.showMessageBoxSync({ type: 'error', title: 'nimbi', message: words().cannotStart, detail, buttons: [words().goBack, words().quit2], defaultId: 0, cancelId: 1 });
-  if (pick !== 0) return app.quit();
   void (async () => {
+    const pick = await showDialog(
+      { eyebrow: 'ERROR', title: words().cannotStart, detail, buttons: [{ label: words().goBack, kind: 'primary' }, { label: words().quit2, kind: 'ghost' }], defaultId: 0, cancelId: 1 },
+      appIcon(),
+    );
+    if (pick !== 0) return app.quit();
     const before = (await characters().catch(() => [])).find((x) => samePath(x.path, back.run));
     if (before) await kernelCli(['use', before.name]);
     previous = null;
@@ -809,8 +819,10 @@ app.on('window-all-closed', () => {
 
 main().catch((e: unknown) => {
   debug(`failed: ${e instanceof Error ? e.stack : String(e)}`);
-  dialog.showErrorBox('nimbi', e instanceof Error ? e.message : String(e));
   quitting = true;
-  app.quit();
+  void app
+    .whenReady()
+    .then(() => showDialog({ eyebrow: 'ERROR', title: words().cannotRun, detail: e instanceof Error ? e.message : String(e), buttons: [{ label: words().quit2, kind: 'primary' }], defaultId: 0, cancelId: 0 }, appIcon()))
+    .finally(() => app.quit());
 });
 }

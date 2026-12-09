@@ -16,6 +16,9 @@ const en = {
   cannotStart: 'This character could not start.',
   goBack: 'Go back to the one before',
   quit2: 'Quit',
+  cannotRun: 'nimbi could not start',
+  stoppedTitle: 'nimbi stopped',
+  close: 'Close',
 };
 export type DesktopWords = typeof en;
 const ja: DesktopWords = {
@@ -35,6 +38,9 @@ const ja: DesktopWords = {
   cannotStart: 'このキャラクターは起動できませんでした。',
   goBack: '前のキャラクターに戻る',
   quit2: '終了',
+  cannotRun: 'nimbi を起動できませんでした',
+  stoppedTitle: 'nimbi が止まりました',
+  close: '閉じる',
 };
 
 export function desktopWords(locale: string): DesktopWords {

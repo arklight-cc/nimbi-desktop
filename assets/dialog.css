@@ -1,0 +1,73 @@
+/* The owner's UI kit's dialog (2026-12-09), light and night, for the desktop's own errors and questions. */
+@font-face { font-family: 'Zen Kaku Gothic New'; src: url(fonts/ZenKakuGothicNew-Regular.ttf) format('truetype'); font-weight: 400; }
+@font-face { font-family: 'Zen Kaku Gothic New'; src: url(fonts/ZenKakuGothicNew-Bold.ttf) format('truetype'); font-weight: 700; }
+@font-face { font-family: 'JetBrains Mono'; src: url(fonts/JetBrainsMono.ttf) format('truetype'); font-weight: 100 800; }
+
+:root {
+  --card: #ffffff; --surface: #f8fafc; --muted: #f1f5f9; --ink: #161922; --ink-muted: #4a5568; --ink-subtle: #64748b;
+  --primary-text: #4c6600; --outline: #cbd5e1; --outline-soft: #e2e8f0; --slate-a: #242d3d; --slate-b: #313c50;
+  --ghost: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); --ghost-hover: #f1f5f9; --ghost-line-hover: #94a3b8;
+  --shadow-card: 0 18px 42px -12px rgb(22 25 34 / 0.18), 0 4px 12px -4px rgb(22 25 34 / 0.08);
+  --shadow-ghost: 0 2px 6px rgb(22 25 34 / 0.05), inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --shadow-lime: 0 6px 16px -4px rgb(168 214 22 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.72);
+  --foot: #f8fafc; --detail: #f8fafc; --badge-line: transparent;
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  --card: #181e2b; --surface: #1e2534; --muted: #232b3d; --ink: #f2f4f8; --ink-muted: #b4bccf; --ink-subtle: #8894ac;
+  --primary-text: #c8f135; --outline: #364158; --outline-soft: #2a3347;
+  --ghost: linear-gradient(180deg, #232b3d 0%, #1b2230 100%); --ghost-hover: #283145; --ghost-line-hover: #4d5b78;
+  --shadow-card: 0 18px 40px -12px rgb(0 0 0 / 0.6), 0 4px 14px -4px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --shadow-ghost: 0 2px 8px rgb(0 0 0 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --shadow-lime: 0 6px 18px -4px rgb(200 241 53 / 0.34), inset 0 1px 0 rgb(255 255 255 / 0.72);
+  --foot: #141925; --detail: #131722; --badge-line: #445370;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { background: transparent; overflow: hidden; }
+body { padding: 24px; font-family: 'Zen Kaku Gothic New', 'Yu Gothic UI', sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; user-select: none; }
+
+.dlg { background: var(--card); border: 1px solid var(--outline-soft); border-radius: 24px; box-shadow: var(--shadow-card); overflow: hidden; animation: up 0.2s cubic-bezier(0.2, 0, 0, 1); }
+:root[data-theme='dark'] .dlg { border-color: var(--outline); }
+@keyframes up { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 22px 0; -webkit-app-region: drag; }
+.titles { display: flex; align-items: center; gap: 12px; }
+.badge { width: 40px; height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 13px; background: var(--slate-a); border: 1px solid var(--badge-line); }
+:root[data-theme='dark'] .badge { background: var(--slate-b); }
+.eyebrow { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.08em; color: #dc2626; margin-bottom: 2px; }
+:root[data-theme='dark'] .eyebrow { color: #f87171; }
+.title { font-size: 17px; font-weight: 700; line-height: 1.35; }
+.x {
+  -webkit-app-region: no-drag; width: 32px; height: 32px; flex: none; display: grid; place-items: center; cursor: pointer;
+  border: 1px solid var(--outline-soft); border-radius: 999px; background: var(--ghost); color: var(--ink-muted); box-shadow: var(--shadow-ghost);
+  transition: all 0.14s ease;
+}
+.x:hover { color: var(--ink); border-color: var(--outline); transform: translateY(-1px); }
+
+.body { padding: 14px 22px 20px; display: flex; flex-direction: column; gap: 12px; }
+.text { font-size: 13px; line-height: 1.65; color: var(--ink-muted); user-select: text; }
+.detail {
+  max-height: 220px; overflow: auto; padding: 10px 12px; border-radius: 12px; background: var(--detail); border: 1px solid var(--outline-soft);
+  font-family: 'JetBrains Mono', Consolas, monospace; font-size: 11.5px; line-height: 1.6; color: var(--ink-muted); white-space: pre-wrap; word-break: break-all; user-select: text;
+}
+.head + .foot { margin-top: 20px; }
+.foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 22px 18px; background: var(--foot); border-top: 1px solid var(--outline-soft); }
+.acts { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+.btn {
+  height: 32px; padding: 0 12px; border-radius: 9px; font: inherit; font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; border: 1px solid transparent;
+  transition: transform 0.14s cubic-bezier(0.2, 0, 0, 1), box-shadow 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+.btn:hover { transform: translateY(-1px); }
+.btn:active { transform: scale(0.97); }
+.btn:focus-visible { outline: 2px solid #c8f135; outline-offset: 2px; }
+.btn.ghost { background: var(--ghost); border-color: var(--outline); color: var(--ink); box-shadow: var(--shadow-ghost); }
+.btn.ghost:hover { background: var(--ghost-hover); border-color: var(--ghost-line-hover); }
+.btn.primary { background: linear-gradient(180deg, #d5f850 0%, #c2ec2a 100%); border-color: #a8d616; color: #161922; box-shadow: var(--shadow-lime); }
+.btn.primary:hover { background: linear-gradient(180deg, #ddfb66 0%, #caf138 100%); }
+.btn.danger { background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%); border-color: #b91c1c; color: #fff; box-shadow: 0 6px 14px -4px rgb(220 38 38 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.25); }
+.kbd { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 6px; background: rgb(22 25 34 / 0.08); border: 1px solid rgb(22 25 34 / 0.12); }
+:root[data-theme='dark'] .btn.ghost .kbd { background: rgb(255 255 255 / 0.1); border-color: rgb(255 255 255 / 0.16); }
