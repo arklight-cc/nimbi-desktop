@@ -386,8 +386,14 @@ function changeCore(run: string, settings: string): Promise<string> {
 async function changeNow(run: string, settings: string): Promise<string> {
   if (!kernelPath) return 'attached to a core: nothing to start';
   changing = true;
-  // while the new one starts the GUI shows its loading screen; her body stays as it is until the new one's is loaded
+  // (the owner, 2026-12-09) first the GUI's loading screen comes over it and her body on the desktop fades away,
+  // both while she still moves; only then the old core stops. The new one's body fades in once it is loaded.
+  let seen = false;
+  let swapped = false;
   try {
+    seen = !!bodyWin && !bodyWin.isDestroyed() && bodyWin.isVisible();
+    tellGui('nimbi-gui:leaving', true);
+    await Promise.all([wait(900), seen ? fadeBody(bodyWin!, 1, 0, 900) : null]);
     const old = core;
     core = null;
     await old?.stop();
@@ -414,37 +420,42 @@ async function changeNow(run: string, settings: string): Promise<string> {
     bodyPage = `nimbi-body://page/index.html?n=${loads}#token=${encodeURIComponent(t.body)}`;
     // the GUI stays open as it is: only its connection and her body in it move to the new core (it raises her there)
     if (guiWin && !guiWin.isDestroyed()) guiWin.webContents.send('nimbi-gui:moved', { url, token: t.desktop, bodyPage });
-    if (bodyWin && !bodyWin.isDestroyed()) void swapBody(bodyWin, bodyPage);
+    if (bodyWin && !bodyWin.isDestroyed()) void swapBody(bodyWin, bodyPage, seen);
+    swapped = true;
     updateTray();
     return '';
   } finally {
+    // it did not start: her body (still the old page) is not left invisible
+    if (seen && !swapped && bodyWin && !bodyWin.isDestroyed()) bodyWin.setOpacity(1);
     changing = false;
   }
 }
 
+/** Her body window's opacity from one value to another over ms. */
+function fadeBody(win: BrowserWindow, from: number, to: number, ms: number): Promise<void> {
+  return new Promise<void>((done) => {
+    const t0 = Date.now();
+    const step = () => {
+      if (win.isDestroyed()) return done();
+      const t = Math.min(1, (Date.now() - t0) / ms);
+      win.setOpacity(from + (to - from) * t);
+      if (t >= 1) return done();
+      setTimeout(step, 16);
+    };
+    step();
+  });
+}
+
 /**
- * Her body on the desktop changes to the new character's slowly: fades out, the new page loads (and its model has a
- * moment), fades in. Hidden (inside the GUI, or put away) it is only loaded.
+ * The new character's body on the desktop (faded out before the old core stopped): its page loads, its model has a
+ * moment, it fades in. Hidden (inside the GUI, or put away) it is only loaded.
  */
-async function swapBody(win: BrowserWindow, page: string) {
-  const fade = (from: number, to: number, ms: number) =>
-    new Promise<void>((done) => {
-      const t0 = Date.now();
-      const step = () => {
-        if (win.isDestroyed()) return done();
-        const t = Math.min(1, (Date.now() - t0) / ms);
-        win.setOpacity(from + (to - from) * t);
-        if (t >= 1) return done();
-        setTimeout(step, 16);
-      };
-      step();
-    });
-  const seen = win.isVisible();
-  if (seen) await fade(1, 0, 400);
+async function swapBody(win: BrowserWindow, page: string, seen: boolean) {
   await win.loadURL(page).catch(() => {});
-  if (!seen || win.isDestroyed()) return;
+  if (win.isDestroyed()) return;
+  if (!seen) return win.setOpacity(1);
   await wait(1000); // her model loads
-  await fade(0, 1, 900);
+  await fadeBody(win, 0, 1, 900);
 }
 
 /** The GUI page with the core's window and its token (after #: never sent anywhere). */
