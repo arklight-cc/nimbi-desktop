@@ -10,7 +10,7 @@
 import { execFile } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, normalize, resolve, sep } from 'node:path';
+import { basename, dirname, join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
@@ -482,11 +482,13 @@ async function swapBody(win: BrowserWindow, page: string, seen: boolean) {
 }
 
 /** The GUI page with the core's window and its token (after #: never sent anywhere). */
-let setupShown = false; // --open-setup: only the first load opens the setup
+// the first load after the app started says so (start=1: the GUI may ask which character first), and opens the setup
+// for --open-setup / --open-new
+let firstLoad = true;
 function guiUrl(): string {
-  const setup = opts.openSetup && !setupShown ? `&setup=${opts.openSetup === 'new' ? 'new' : '1'}` : '';
-  setupShown = true;
-  return `nimbi-gui://page/index.html?n=${loads}#url=${encodeURIComponent(guiAccess!.url)}&token=${encodeURIComponent(guiAccess!.token)}${setup}`;
+  const start = firstLoad ? `&start=1${opts.openSetup ? `&setup=${opts.openSetup === 'new' ? 'new' : '1'}` : ''}` : '';
+  firstLoad = false;
+  return `nimbi-gui://page/index.html?n=${loads}#url=${encodeURIComponent(guiAccess!.url)}&token=${encodeURIComponent(guiAccess!.token)}${start}`;
 }
 
 /** The GUI page's files (nothing outside its folder), and the character's icon. */
@@ -657,6 +659,31 @@ async function characters(): Promise<Character[]> {
   return all.map((c) => ({ ...c, current: samePath(c.path, opts.run) }));
 }
 ipcMain.handle('nimbi-gui:characters', async (e) => (fromGui(e) ? characters() : []));
+// the start's character picker: each character with its language and persona (from its [persona] dir, which is
+// <persona repository>/<language>) and its icon (icon.png there or beside it, as the brain finds it) as a data URL
+ipcMain.handle('nimbi-gui:character-cards', async (e) => {
+  if (!fromGui(e)) return [];
+  return Promise.all(
+    (await characters()).map(async (c) => {
+      const card = { ...c, lang: '', persona: '', icon: null as string | null };
+      if (!c.exists) return card;
+      const r = await kernelCli(['config', c.name]);
+      try {
+        const cfg = lastJson(r.out, '{}') as { default?: { persona?: { dir?: unknown } }; local?: { persona?: { dir?: unknown } } };
+        const dir = cfg.local?.persona?.dir ?? cfg.default?.persona?.dir;
+        if (typeof dir !== 'string' || !dir) return card;
+        const at = resolve(c.path, dir);
+        card.lang = basename(at);
+        card.persona = basename(dirname(at)).replace(/^nimbi-persona-/, '');
+        const icon = [join(at, 'icon.png'), join(dirname(at), 'icon.png')].find((f) => existsSync(f));
+        if (icon) card.icon = `data:image/png;base64,${readFileSync(icon).toString('base64')}`;
+      } catch {
+        // its config could not be read: the name only
+      }
+      return card;
+    }),
+  );
+});
 // another character: marked as the one used last, then its core started in its folder (and its own body.json when it
 // has one) in place of this one; the app keeps running
 ipcMain.handle('nimbi-gui:switch', async (e, name: unknown) => {
