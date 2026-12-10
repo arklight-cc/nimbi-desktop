@@ -484,7 +484,7 @@ async function swapBody(win: BrowserWindow, page: string, seen: boolean) {
 /** The GUI page with the core's window and its token (after #: never sent anywhere). */
 let setupShown = false; // --open-setup: only the first load opens the setup
 function guiUrl(): string {
-  const setup = opts.openSetup && !setupShown ? '&setup=1' : '';
+  const setup = opts.openSetup && !setupShown ? `&setup=${opts.openSetup === 'new' ? 'new' : '1'}` : '';
   setupShown = true;
   return `nimbi-gui://page/index.html?n=${loads}#url=${encodeURIComponent(guiAccess!.url)}&token=${encodeURIComponent(guiAccess!.token)}${setup}`;
 }

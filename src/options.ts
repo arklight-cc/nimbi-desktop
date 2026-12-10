@@ -2,7 +2,7 @@
  * The desktop's command line. With nothing given it starts the core in the current folder and shows her body
  * floating on the desktop; no GUI yet (it comes as a part that can be left out).
  *
- *   nimbi-desktop [--run <folder>] [--kernel <nimbi.mjs>] [--body <page folder>] [--settings <body.json>] [--gui <page folder> [--open-gui] [--open-setup]]
+ *   nimbi-desktop [--run <folder>] [--kernel <nimbi.mjs>] [--body <page folder>] [--settings <body.json>] [--gui <page folder> [--open-gui] [--open-setup | --open-new]]
  *   nimbi-desktop --attach <host:port> --token-from <.env file> <variable> [--body ...] [--settings ...]
  *   nimbi-desktop --no-body
  */
@@ -23,8 +23,8 @@ export interface DesktopOptions {
   gui: string | null;
   /** Open the GUI at start (otherwise from the tray or a right click on her). */
   openGui: boolean;
-  /** Open the GUI on its first setup screen (implies --open-gui). */
-  openSetup: boolean;
+  /** Open the GUI on its first setup screen, or with 'new' its new character screen (implies --open-gui). */
+  openSetup: boolean | 'new';
   /** With attach: the body's token, from this .env file and variable (never on the command line). */
   tokenFrom: { file: string; variable: string } | null;
 }
@@ -62,6 +62,10 @@ export function parseOptions(argv: readonly string[], cwd: string): DesktopOptio
         break;
       case '--open-setup':
         o.openGui = o.openSetup = true;
+        break;
+      case '--open-new':
+        o.openGui = true;
+        o.openSetup = 'new';
         break;
       case '--settings':
         o.settings = path(value());
