@@ -531,6 +531,10 @@ function openGui() {
   });
   win.on('maximize', () => tellGui('nimbi-gui:maximized', true));
   win.on('unmaximize', () => tellGui('nimbi-gui:maximized', false));
+  // with NIMBI_DESKTOP_DEBUG, the GUI page's errors go into that file too
+  win.webContents.on('console-message', (e) => {
+    if (e.level === 'error' || e.level === 'warning') debug(`gui ${e.level}: ${e.message} (${e.sourceId}:${e.lineNumber})`);
+  });
   win.once('ready-to-show', () => win.show());
   void win.loadURL(guiUrl());
   guiWin = win;
