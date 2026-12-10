@@ -850,6 +850,43 @@ ipcMain.handle('nimbi-gui:llm-test', async (e, o: unknown) => {
     return { ok: false, error: say(x) };
   }
 });
+// the first setup's Discord step: with the bot token alone, who the bot is, whether the message content intent is
+// on, and the servers it is in with their owners (the token goes to discord.com only and is not kept or logged)
+const DISCORD_API = 'https://discord.com/api/v10';
+/** What the bot needs: view channels, send messages, read message history, connect, speak, use voice activity. */
+const DISCORD_PERMISSIONS = String(1024 + 2048 + 65536 + 1048576 + 2097152 + 33554432);
+ipcMain.handle('nimbi-gui:discord-check', async (e, token: unknown) => {
+  if (!fromGui(e) || typeof token !== 'string' || !token.trim() || /\s/.test(token.trim())) return { ok: false, error: 'no token' };
+  const get = async (path: string): Promise<unknown> => {
+    const r = await fetch(`${DISCORD_API}${path}`, { headers: { Authorization: `Bot ${token.trim()}` }, signal: AbortSignal.timeout(8000) });
+    if (r.status === 401) throw new Error('token');
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  };
+  try {
+    const appInfo = (await get('/applications/@me')) as { id?: string; name?: string; flags?: number };
+    const flags = appInfo.flags ?? 0;
+    // GATEWAY_MESSAGE_CONTENT or its limited form (bots in under 100 servers)
+    const intent = (flags & ((1 << 18) | (1 << 19))) !== 0;
+    const list = (await get('/users/@me/guilds')) as { id?: string; name?: string }[];
+    const guilds: { id: string; name: string; owner: string }[] = [];
+    for (const g of Array.isArray(list) ? list.slice(0, 20) : []) {
+      if (!g.id) continue;
+      const full = (await get(`/guilds/${g.id}`).catch(() => ({}))) as { owner_id?: string };
+      guilds.push({ id: g.id, name: g.name ?? g.id, owner: full.owner_id ?? '' });
+    }
+    return { ok: true, id: appInfo.id ?? '', name: appInfo.name ?? '', intent, guilds };
+  } catch (x) {
+    return { ok: false, error: say(x) };
+  }
+});
+// opens Discord's page that adds the bot to a server with what it needs (the slash commands as well)
+ipcMain.handle('nimbi-gui:discord-invite', async (e, id: unknown) => {
+  if (!fromGui(e) || typeof id !== 'string' || !/^\d{5,25}$/.test(id)) return 'not allowed';
+  const q = new URLSearchParams({ client_id: id, scope: 'bot applications.commands', permissions: DISCORD_PERMISSIONS });
+  await shell.openExternal(`https://discord.com/oauth2/authorize?${q.toString()}`);
+  return '';
+});
 // the config editor: a character's config/default.toml and local.toml apart, by the kernel's command line (it reads
 // and writes TOML); the GUI shows them merged and saves what differs from default.toml as local.toml
 ipcMain.handle('nimbi-gui:config-read', async (e, name: unknown) => {

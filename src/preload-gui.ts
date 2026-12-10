@@ -49,6 +49,8 @@ contextBridge.exposeInMainWorld('nimbiDesktop', {
   writePersona: (name: string, text: string) => ipcRenderer.invoke('nimbi-gui:persona-write', name, text),
   modelsHave: () => ipcRenderer.invoke('nimbi-gui:models-have'),
   testLlm: (o: { url: string; key: string }) => ipcRenderer.invoke('nimbi-gui:llm-test', o),
+  discordCheck: (token: string) => ipcRenderer.invoke('nimbi-gui:discord-check', token),
+  discordInvite: (id: string) => ipcRenderer.invoke('nimbi-gui:discord-invite', id),
   readConfig: (name: string) => ipcRenderer.invoke('nimbi-gui:config-read', name),
   writeConfig: (name: string, local: Record<string, unknown>) => ipcRenderer.invoke('nimbi-gui:config-write', name, local),
   readEnv: (name: string) => ipcRenderer.invoke('nimbi-gui:env-read', name),
