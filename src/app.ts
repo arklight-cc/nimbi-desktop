@@ -106,6 +106,20 @@ let changing = false;
 
 /** Where the body window was (kept between runs). */
 const placeFile = () => join(app.getPath('userData'), 'body-window.json');
+
+// the start's character picker: on (unless turned off in the GUI), and whether it is showing (nothing started yet)
+let picking = false;
+const startFile = () => join(app.getPath('userData'), 'start.json');
+function pickAtStart(): boolean {
+  try {
+    return (JSON.parse(readFileSync(startFile(), 'utf8')) as { pick?: unknown }).pick !== false;
+  } catch {
+    return true;
+  }
+}
+function setPickAtStart(on: boolean) {
+  writeFileSync(startFile(), JSON.stringify({ pick: on }));
+}
 /** screen: the bounds of the display she was on, so she keeps her size and place on a screen of another size. */
 type Place = Rect & { onTop: boolean; screen?: Rect; display?: number };
 const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -325,13 +339,18 @@ async function main() {
     const url = settingsWindowUrl(opts.settings);
     if (await listening(url)) throw new Error(`a core is already running at ${url}; stop it, or show her body for it with --attach ${url.replace(/^wss?:\/\//, '')} --token-from <.env> <variable>`);
     kernelPath = findKernel(opts.kernel, opts.run, __dirname);
-    const t = startCore();
-    bodyToken = t.body;
-    desktopToken = t.desktop;
+    // (the owner, 2026-12-10) two or more characters and the picker on: nothing starts until one is chosen in
+    // the GUI (no second wait for a core that is then stopped, no avatar of a character not chosen)
+    picking = !!opts.gui && opts.openGui && !opts.openSetup && pickAtStart() && (await characters().catch(() => [])).filter((c) => c.exists).length >= 2;
+    if (!picking) {
+      const t = startCore();
+      bodyToken = t.body;
+      desktopToken = t.desktop;
+    }
   }
   bodySettings = opts.settings;
   // the character's icon (icon.png in its persona) for the tray, once the core is up; the drawn mark until then
-  void useCharacterIcon(opts.attach ?? settingsWindowUrl(opts.settings), bodyToken);
+  if (!picking) void useCharacterIcon(opts.attach ?? settingsWindowUrl(opts.settings), bodyToken);
   if (opts.gui) {
     serveGui(opts.gui);
     guiAccess = { url: opts.attach ?? settingsWindowUrl(opts.settings), token: desktopToken || bodyToken };
@@ -343,7 +362,8 @@ async function main() {
       return app.quit();
     }
     serveBody([opts.body, ...more.roots]);
-    showBody(bodyToken);
+    // while picking, her body comes with the chosen character
+    if (!picking) showBody(bodyToken);
   }
   updateTray();
   if (opts.openGui) openGui();
@@ -409,6 +429,7 @@ function changeCore(run: string, settings: string): Promise<string> {
 async function changeNow(run: string, settings: string): Promise<string> {
   if (!kernelPath) return 'attached to a core: nothing to start';
   changing = true;
+  picking = false; // a character is starting (chosen, or made from the picker's 新しく作る)
   // (the owner, 2026-12-09) first the GUI's loading screen comes over it and her body on the desktop fades away,
   // both while she still moves; only then the old core stops. The new one's body fades in once it is loaded.
   let seen = false;
@@ -444,6 +465,7 @@ async function changeNow(run: string, settings: string): Promise<string> {
     // the GUI stays open as it is: only its connection and her body in it move to the new core (it raises her there)
     if (guiWin && !guiWin.isDestroyed()) guiWin.webContents.send('nimbi-gui:moved', { url, token: t.desktop, bodyPage });
     if (bodyWin && !bodyWin.isDestroyed()) void swapBody(bodyWin, bodyPage, seen);
+    else if (opts.body && !opts.attach) showBody(t.body);
     swapped = true;
     updateTray();
     return '';
@@ -486,7 +508,8 @@ async function swapBody(win: BrowserWindow, page: string, seen: boolean) {
 // for --open-setup / --open-new
 let firstLoad = true;
 function guiUrl(): string {
-  const start = firstLoad ? `&start=1${opts.openSetup ? `&setup=${opts.openSetup === 'new' ? 'new' : '1'}` : ''}` : '';
+  // (pick=1 on every load while nothing is chosen yet: the GUI closed and opened again from the tray still asks)
+  const start = (firstLoad ? `&start=1${opts.openSetup ? `&setup=${opts.openSetup === 'new' ? 'new' : '1'}` : ''}` : '') + (picking ? '&pick=1' : '');
   firstLoad = false;
   return `nimbi-gui://page/index.html?n=${loads}#url=${encodeURIComponent(guiAccess!.url)}&token=${encodeURIComponent(guiAccess!.token)}${start}`;
 }
@@ -659,6 +682,23 @@ async function characters(): Promise<Character[]> {
   return all.map((c) => ({ ...c, current: samePath(c.path, opts.run) }));
 }
 ipcMain.handle('nimbi-gui:characters', async (e) => (fromGui(e) ? characters() : []));
+// the start's picker: the chosen character marked as used last and its core started (only while nothing runs yet)
+ipcMain.handle('nimbi-gui:start', async (e, name: unknown) => {
+  if (!fromGui(e) || typeof name !== 'string') return 'not allowed';
+  if (core || changing) return 'already started';
+  const c = await characterNamed(name);
+  if (typeof c === 'string') return c;
+  const r = await kernelCli(['use', name]);
+  if (r.code !== 0) return r.err.trim() || `use failed (${r.code})`;
+  picking = false;
+  const body = join(c.path, 'body.json');
+  return changeCore(c.path, existsSync(body) ? body : opts.settings);
+});
+// whether the picker shows at the start (on unless turned off), kept with the app
+ipcMain.handle('nimbi-gui:pick-at-start?', (e) => (fromGui(e) ? pickAtStart() : true));
+ipcMain.on('nimbi-gui:pick-at-start', (e, on: unknown) => {
+  if (fromGui(e) && typeof on === 'boolean') setPickAtStart(on);
+});
 // the start's character picker: each character with its language and persona (from its [persona] dir, which is
 // <persona repository>/<language>) and its icon (icon.png there or beside it, as the brain finds it) as a data URL
 ipcMain.handle('nimbi-gui:character-cards', async (e) => {

@@ -34,6 +34,9 @@ contextBridge.exposeInMainWorld('nimbiDesktop', {
   // the characters in the nimbi home, and starting again with another one ('' when it goes ahead, else why not)
   characters: () => ipcRenderer.invoke('nimbi-gui:characters'),
   characterCards: () => ipcRenderer.invoke('nimbi-gui:character-cards'),
+  startWith: (name: string) => ipcRenderer.invoke('nimbi-gui:start', name),
+  pickAtStart: () => ipcRenderer.invoke('nimbi-gui:pick-at-start?'),
+  setPickAtStart: (on: boolean) => ipcRenderer.send('nimbi-gui:pick-at-start', on),
   switchTo: (name: string) => ipcRenderer.invoke('nimbi-gui:switch', name),
   // making one: the languages and personas to choose from, then make it ('' when made, else why not); its folder opened
   newChoices: () => ipcRenderer.invoke('nimbi-gui:new-choices'),
