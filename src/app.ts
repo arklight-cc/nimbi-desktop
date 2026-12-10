@@ -915,10 +915,14 @@ app.on('before-quit', (e) => {
     quitting = true;
     return;
   }
-  // stop the core first, then quit
+  // stop the core first, then quit; the windows go at once (the core may take seconds to stop, and the GUI would
+  // show its loading screen meanwhile)
   quitting = true;
   e.preventDefault();
   savePlace();
+  for (const w of BrowserWindow.getAllWindows()) w.hide();
+  tray?.destroy();
+  tray = null;
   void core.stop().finally(() => app.quit());
 });
 app.on('window-all-closed', () => {
