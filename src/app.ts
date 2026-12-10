@@ -463,9 +463,11 @@ async function changeNow(run: string, settings: string): Promise<string> {
     loads++;
     bodyPage = `nimbi-body://page/index.html?n=${loads}#token=${encodeURIComponent(t.body)}`;
     // the GUI stays open as it is: only its connection and her body in it move to the new core (it raises her there)
+    // no body yet (the start's picker): made first, so the GUI can take her in when it hears of it
+    const fresh = !(bodyWin && !bodyWin.isDestroyed()) && !!opts.body && !opts.attach;
+    if (fresh) showBody(t.body);
     if (guiWin && !guiWin.isDestroyed()) guiWin.webContents.send('nimbi-gui:moved', { url, token: t.desktop, bodyPage });
-    if (bodyWin && !bodyWin.isDestroyed()) void swapBody(bodyWin, bodyPage, seen);
-    else if (opts.body && !opts.attach) showBody(t.body);
+    if (!fresh && bodyWin && !bodyWin.isDestroyed()) void swapBody(bodyWin, bodyPage, seen);
     swapped = true;
     updateTray();
     return '';
