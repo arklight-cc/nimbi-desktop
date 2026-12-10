@@ -740,6 +740,25 @@ ipcMain.handle('nimbi-gui:env-write', async (e, name: unknown, entries: unknown)
     return say(x);
   }
 });
+// the first setup's connection test: whether an OpenAI-compatible endpoint answers, and its models (GET /models,
+// the key sent only to the address the person typed). Nothing is saved here
+ipcMain.handle('nimbi-gui:llm-test', async (e, o: unknown) => {
+  if (!fromGui(e) || !o || typeof o !== 'object') return { ok: false, error: 'not allowed' };
+  const { url, key } = o as { url?: unknown; key?: unknown };
+  if (typeof url !== 'string' || !/^https?:\/\/[^\s]+$/.test(url.trim())) return { ok: false, error: 'not an http(s) address' };
+  try {
+    const r = await fetch(`${url.trim().replace(/\/+$/, '')}/models`, {
+      headers: typeof key === 'string' && key ? { Authorization: `Bearer ${key}` } : {},
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) return { ok: false, error: `HTTP ${r.status}` };
+    const body = (await r.json().catch(() => ({}))) as { data?: { id?: unknown }[] };
+    const models = Array.isArray(body.data) ? body.data.map((m) => String(m.id ?? '')).filter(Boolean) : [];
+    return { ok: true, models };
+  } catch (x) {
+    return { ok: false, error: say(x) };
+  }
+});
 // the config editor: a character's config/default.toml and local.toml apart, by the kernel's command line (it reads
 // and writes TOML); the GUI shows them merged and saves what differs from default.toml as local.toml
 ipcMain.handle('nimbi-gui:config-read', async (e, name: unknown) => {
