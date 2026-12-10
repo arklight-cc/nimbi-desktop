@@ -8,8 +8,9 @@
  * The desktop knows no model format: the body page carries its own engine (VRM, 2D avatars, ...).
  */
 import { execFile } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, normalize, sep } from 'node:path';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, normalize, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, net, protocol, screen, shell, Tray } from 'electron';
 import { CoreProcess, findKernel, listening, makeTokens } from './core.ts';
@@ -741,6 +742,20 @@ ipcMain.handle('nimbi-gui:env-write', async (e, name: unknown, entries: unknown)
     return '';
   } catch (x) {
     return say(x);
+  }
+});
+// the models already in the shared models folder (the nimbi home's models/, as nimbi run sets it): the new
+// character screen lists only what its first start still fetches
+ipcMain.handle('nimbi-gui:models-have', (e) => {
+  if (!fromGui(e)) return [];
+  const home = process.env.NIMBI_HOME ? resolve(process.env.NIMBI_HOME) : join(homedir(), '.nimbi');
+  try {
+    const root = join(home, 'models');
+    return readdirSync(root, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && readdirSync(join(root, d.name)).length > 0)
+      .map((d) => d.name);
+  } catch {
+    return [];
   }
 });
 // the first setup's connection test: whether an OpenAI-compatible endpoint answers, and its models (GET /models,
