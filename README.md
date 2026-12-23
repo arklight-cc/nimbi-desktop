@@ -1,6 +1,6 @@
 # nimbi-desktop
 
-nimbi on the desktop, no GUI yet: starts the core (`nimbi run` in its run folder) and shows her body floating
+nimbi on the desktop: starts the core (`nimbi run` in its run folder) and shows her body floating
 on the desktop, a transparent, frameless window that stays on top (drag to move; it starts at the bottom right, her legs below the screen's edge, as big as it was left). A tray
 icon shows or hides her and quits (stopping the core).
 
@@ -24,6 +24,14 @@ electron . --run <the core's run folder> --body <a built body page folder> [--se
 - `--no-body`: the core only, in the tray.
 - The core's output goes to `logs/core.log` in the app's data folder (the tray opens it).
 - `NIMBI_DESKTOP_DEBUG=<file>` writes what happens at start, for finding why it stopped.
+
+## Repositories it works with
+
+- [nimbi-kernel](https://github.com/arklight-cc/nimbi-kernel): the core it starts. The [list of all nimbi repositories](https://github.com/arklight-cc/nimbi-kernel#repositories) is there.
+- [nimbi-gui](https://github.com/arklight-cc/nimbi-gui): the settings window, given as a built page with `--gui`.
+- A body page: [nimbi-vrm](https://github.com/arklight-cc/nimbi-vrm), or any other engine built on [nimbi-body](https://github.com/arklight-cc/nimbi-body).
+
+They are not package dependencies: it is given their built folders when it starts.
 
 ## License
 
